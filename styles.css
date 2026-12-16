@@ -389,13 +389,24 @@ input, select, textarea { font-size: 16px !important; }
 
 /* goals */
 .choice.goal { display: flex; align-items: center; gap: 14px; }
-.g-ic { font-size: 28px; width: 44px; height: 44px; display: grid; place-items: center; background: var(--card-2); border-radius: 12px; flex: 0 0 auto; }
+.g-ic { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; flex: 0 0 auto; color: var(--gc); background: color-mix(in srgb, var(--gc) 14%, transparent); }
+.g-ic svg { width: 26px; height: 26px; }
+.g-mini { display: inline-grid; place-items: center; color: var(--gc); margin-right: 4px; vertical-align: -3px; }
+.g-mini svg { width: 15px; height: 15px; }
+.g-shape { --gc: #38bdf8; }
+.g-trim { --gc: #c6f432; }
+.g-shred { --gc: #fb923c; }
+.g-bulk { --gc: #a78bfa; }
+.choice.goal.on .g-ic { background: var(--gc); color: #0b0e13; }
 .card.goal-card { display: flex; align-items: center; gap: 12px; }
 .card.goal-card > div { flex: 1; }
 .card.goal-card b { font-size: 17px; }
 .card.goal-card p { margin: 2px 0 0; }
-.goal-chip { background: rgba(198, 244, 50, .12); color: var(--accent); text-transform: none; letter-spacing: 0; }
+.goal-chip { background: rgba(255, 255, 255, .06); color: var(--text, #e8ecf1); text-transform: none; letter-spacing: 0; }
 .goal-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.goal-grid button { display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 2px; text-align: center; font-size: 12.5px; }
-.goal-grid button span { font-size: 22px; }
+.goal-grid button { display: flex; flex-direction: column; align-items: center; gap: 6px; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 2px; text-align: center; font-size: 12.5px; color: inherit; }
+.goal-grid .g-ic { width: 38px; height: 38px; border-radius: 12px; }
+.goal-grid .g-ic svg { width: 22px; height: 22px; }
 .goal-grid button.on { border-color: var(--accent); background: #1a2112; }
+.goal-grid button.on .g-ic { background: var(--gc); color: #0b0e13; }
+.tiles b svg, .log-body .cardio svg { width: 1em; height: 1em; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }

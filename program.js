@@ -90,10 +90,10 @@ export const PF = {
 // The four goals. cal = calories vs what you burn, protein = grams per lb, rate = weekly change as a share of bodyweight.
 // Training tweaks: mainPct (heavier big lifts), accSets/accReps (more sets/reps), rest (seconds), core (extra abs round), cardio.
 export const GOALS = {
-  shape: { name: 'Get in shape', icon: '💪', desc: 'Get stronger and fitter and lose a little fat. Small calorie deficit, balanced plan.', cal: -0.1, protein: 0.9, fat: 0.28, rate: 0.004, goalPct: -0.04, mainPct: 0, accSets: 0, accReps: 0, rest: 0, core: 0, cardio: 'normal' },
-  trim: { name: 'Trim', icon: '✂️', desc: 'Lose fat steadily and tone up while keeping your muscle. Moderate deficit.', cal: -0.2, protein: 1.0, fat: 0.27, rate: 0.0075, goalPct: -0.08, mainPct: 0, accSets: 0, accReps: 0, rest: 0, core: 0, cardio: 'normal' },
-  shred: { name: 'Shred', icon: '🔥', desc: 'Fastest fat loss for visible abs. Bigger deficit, highest protein, more cardio, shorter rests.', cal: -0.25, protein: 1.1, fat: 0.25, rate: 0.01, goalPct: -0.12, mainPct: 0, accSets: 0, accReps: 2, rest: -15, core: 1, cardio: 'more' },
-  bulk: { name: 'Bulk', icon: '🏋️', desc: 'Build muscle and size. Small calorie surplus, heavier lifting, extra sets, light cardio.', cal: 0.1, protein: 0.9, fat: 0.27, rate: 0.004, goalPct: 0.07, mainPct: 0.025, accSets: 1, accReps: 0, rest: 0, mainRest: 30, core: 0, cardio: 'less' },
+  shape: { name: 'Get in shape', desc: 'Get stronger and fitter and lose a little fat. Small calorie deficit, balanced plan.', cal: -0.1, protein: 0.9, fat: 0.28, rate: 0.004, goalPct: -0.04, mainPct: 0, accSets: 0, accReps: 0, rest: 0, core: 0, cardio: 'normal' },
+  trim: { name: 'Trim', desc: 'Lose fat steadily and tone up while keeping your muscle. Moderate deficit.', cal: -0.2, protein: 1.0, fat: 0.27, rate: 0.0075, goalPct: -0.08, mainPct: 0, accSets: 0, accReps: 0, rest: 0, core: 0, cardio: 'normal' },
+  shred: { name: 'Shred', desc: 'Fastest fat loss for visible abs. Bigger deficit, highest protein, more cardio, shorter rests.', cal: -0.25, protein: 1.1, fat: 0.25, rate: 0.01, goalPct: -0.12, mainPct: 0, accSets: 0, accReps: 2, rest: -15, core: 1, cardio: 'more' },
+  bulk: { name: 'Bulk', desc: 'Build muscle and size. Small calorie surplus, heavier lifting, extra sets, light cardio.', cal: 0.1, protein: 0.9, fat: 0.27, rate: 0.004, goalPct: 0.07, mainPct: 0.025, accSets: 1, accReps: 0, rest: 0, mainRest: 30, core: 0, cardio: 'less' },
 };
 export const goalOf = (p) => GOALS[(p && p.aim) || 'trim'];
 
@@ -187,7 +187,7 @@ export function platesPerSide(total, units, bar = units === 'kg' ? 20 : 45) {
 
 export const sessionsPerCycle = (dpw) => 12 * dpw;
 
-// Build one workout. pos = { idx } within the current cycle.
+// Build one workout: idx = position within the current 12-week cycle.
 export function buildSession(S, idx) {
   const dpw = S.dpw, units = S.units;
   const wi = Math.min(11, Math.floor(idx / dpw));
@@ -287,29 +287,22 @@ function intervals(rounds) {
 }
 
 function finisher(W, kind, dayIdx, G) {
+  const easyWeek = W.deload || W.test;
+  const upper = kind === 'upper' || (kind === 'full' && dayIdx === 1);
+  // Conditioning day: a long steady walk is the main event, done before the weights.
+  const longWalk = (min, note) => ({ ...incline(min, note || 'Long steady incline walk at 10-12%, about 3.0 mph - you should be able to talk but not sing. This is the main event today.'), first: true });
   if (G.cardio === 'less') {
-    // Bulking: keep cardio for heart health, not calorie burn.
-    if (kind === 'cond') return { ...incline(20, 'Easy 20-minute incline walk - good for your heart and recovery without eating into the calories you need to grow.'), first: true };
+    // Bulking: cardio for heart health and recovery, not calorie burn.
+    if (kind === 'cond') return longWalk(20, 'Easy 20-minute incline walk - good for your heart and recovery without eating into the calories you need to grow.');
     return incline(8, 'Easy 8 minutes at a moderate incline. Light on purpose - while bulking, the calories go to building muscle.');
   }
-  const more = G.cardio === 'more' && !(W.deload || W.test);
-  if (more) {
-    // Shredding: a bit more cardio every session.
-    if (kind === 'cond') return { ...incline([40, 45, 45][W.block], 'Long steady incline walk at 10-12%, about 3.0 mph. This is the main event today.'), first: true };
-    const upper = kind === 'upper' || (kind === 'full' && dayIdx === 1);
-    if (W.block === 0) return incline(upper ? 17 : 15);
-    if (W.block === 1) return upper ? intervals(10) : incline(17);
-    return upper ? intervals(12) : incline(20);
-  }
-  if (kind === 'cond') {
-    const min = W.deload || W.test ? 25 : [30, 35, 40][W.block];
-    return { ...incline(min, 'Long steady incline walk at 10-12%, about 3.0 mph - you should be able to talk but not sing. This is the main event today.'), first: true };
-  }
-  if (W.deload || W.test) return incline(10, 'Easy 10 minutes at a moderate incline. Recovery week - keep it relaxed.');
-  const upperish = kind === 'upper' || (kind === 'full' && dayIdx === 1);
-  if (W.block === 0) return incline(upperish ? 12 : 10);
-  if (W.block === 1) return upperish ? intervals(8) : incline(12);
-  return upperish ? intervals(10) : incline(15);
+  if (kind === 'cond') return longWalk(easyWeek ? 25 : G.cardio === 'more' ? [40, 45, 45][W.block] : [30, 35, 40][W.block]);
+  if (easyWeek) return incline(10, 'Easy 10 minutes at a moderate incline. Recovery week - keep it relaxed.');
+  // [incline minutes on upper days, lower days, interval rounds] per block; Shred does a bit more.
+  const plan = G.cardio === 'more' ? [[17, 15], [10, 17], [12, 20]] : [[12, 10], [8, 12], [10, 15]];
+  const [up, low] = plan[W.block];
+  if (W.block === 0) return incline(upper ? up : low);
+  return upper ? intervals(up) : incline(low);
 }
 
 // ---- nutrition (Mifflin-St Jeor) ----
@@ -324,7 +317,7 @@ export function nutrition(p, units, dpw) {
   const floor = p.sex === 'female' ? 1300 : 1600;
   const cals = Math.max(floor, Math.round((tdee * (1 + G.cal)) / 10) * 10);
   // Cutting: protein from your goal weight (never below 75% of current); building: from your current weight.
-  const ref = G.cal < 0 ? Math.max(goalLb, lb * 0.75) : lb;
+  const ref = G.cal < 0 ? Math.min(lb, Math.max(goalLb, lb * 0.75)) : lb;
   const protein = Math.round(ref * G.protein);
   const fat = Math.round((cals * G.fat) / 9);
   const carbs = Math.max(50, Math.round((cals - protein * 4 - fat * 9) / 4));
