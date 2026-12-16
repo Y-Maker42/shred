@@ -1,0 +1,5 @@
+Label-reading (OCR) files - run on your phone, nothing is uploaded.
+- tesseract.esm.min.js, worker.min.js: tesseract.js 6.0.1, Apache-2.0 (https://github.com/naptha/tesseract.js)
+- tesseract-core-*.wasm.js: tesseract.js-core 6.1.2, Apache-2.0
+- eng.traineddata.gz: Tesseract English model, Apache-2.0
+Copied from the WhereTo project.

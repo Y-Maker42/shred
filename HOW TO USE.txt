@@ -1,0 +1,55 @@
+SHRED - your workout plan
+=========================
+
+Get it on your phone
+  Double-click "Put Shred on my phone.bat". It puts the app online (free, GitHub Pages)
+  and shows a link. Open the link on your phone, then:
+    iPhone  - Safari: Share button -> "Add to Home Screen"
+    Android - Chrome: menu -> "Install app"
+  After that it opens like a normal app and works with no signal in the gym.
+
+Try it on this computer
+  Double-click "Open Shred.bat".
+
+First launch
+  It asks your age, height, weight, goal weight (waist and body fat optional), where you train
+  (Planet Fitness or a full gym), experience, how many days a week you can train, and your maxes.
+  Planet Fitness mode: Smith machine only for squat, Romanian deadlift and hip thrust; everything
+  else has a plain name (Shoulder press, Chest press...) plus which PF machines work for it.
+  Every weight is labelled: PER ARM (each cable stack), PER DUMBBELL, PLATES ONLY (Smith) or TOTAL. Don't know a max? Enter a recent
+  set (e.g. 135 x 8) or pick "Not sure" and it estimates, then adjusts as you log workouts.
+
+The plan (12 weeks, then it repeats heavier)
+  Weeks 1-3   Base      - 3 x 10, moderate weight
+  Week 4      Deload    - lighter, recover
+  Weeks 5-7   Build     - 4 x 8, heavier
+  Week 8      Deload
+  Weeks 9-11  Strength  - 4 x 6, heaviest
+  Week 12     Test      - last set all-out; sets your new maxes for the next 12 weeks
+
+  Every workout: 10-min treadmill warm-up -> weights -> abs circuit -> cardio finisher
+  (incline walk or 30s/60s intervals). 3 days = full body, 4 days = upper/lower,
+  5 days = upper/lower + a cardio-and-abs day.
+
+Food tab (like Cronometer)
+  Daily calorie target from your weight-loss plan, protein/carbs/fat bars, fiber/sugar/sodium,
+  meals (breakfast, lunch, dinner, snacks), water and a 7-day average. Add food by:
+    - Barcode: point the camera at it (looked up in Open Food Facts, a free food database)
+    - Label: photo of the Nutrition Facts panel - numbers fill in, you check them
+    - Search: common foods + products; recent foods are saved for one-tap re-adding
+    - Quick add: just type calories/protein
+  Tap any logged food to change the amount (servings or grams) or remove it.
+
+Body tab
+  Log weight, body fat %, waist, chest, hips, arms, thighs and neck - on any date, so you can
+  add old numbers too. Shows a trend chart for each, change since you started, and estimates
+  body fat from your neck and waist if you don't know it.
+
+During a workout
+  - Tick each set; a rest timer starts by itself.
+  - Change the weight if you used something different - next time adjusts.
+  - After an exercise, tap Too easy / Just right / Too hard - weights follow.
+  - "Guided timer" on the cardio talks you through each stage with beeps.
+
+Your data stays on your phone. Use Me -> "Back up my data" now and then.
+General fitness guidance, not medical advice.
