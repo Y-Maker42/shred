@@ -20,7 +20,18 @@ let seg = null; // segment timer for cardio
 let wakeLock = null;
 
 function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+function save() { const v = JSON.stringify(S); localStorage.setItem(KEY, v); idbPut(v); }
+
+// A second copy in IndexedDB: if the browser ever clears localStorage, your data comes back on the next open.
+const idb = () => new Promise((res, rej) => { const r = indexedDB.open('shred', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function idbGet() { const db = await idb(); return new Promise((res) => { const q = db.transaction('kv').objectStore('kv').get(KEY); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); }
+let idbTimer;
+function idbPut(v) {
+  clearTimeout(idbTimer);
+  idbTimer = setTimeout(async () => { try { const db = await idb(); const st = db.transaction('kv', 'readwrite').objectStore('kv'); if (v == null) st.delete(KEY); else st.put(v, KEY); } catch { /* private mode etc. */ } }, 300);
+}
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 const U = () => S.units;
 const LEN = () => (U() === 'kg' ? 'cm' : 'in');
@@ -83,11 +94,15 @@ function renderOnboarding() {
   if (ob.step === 0) {
     body = `<div class="ob-hero"><img src="icons/icon.svg" alt="" width="84" height="84"><h1>Shred</h1>
       <p>Your plan to lose fat, build muscle and get visible abs. Mostly weights, with smart cardio in every workout.</p></div>
-      <label class="field">What should we call you?<input data-ob="name" value="${esc(ob.name)}" placeholder="Your first name" autocomplete="given-name"></label>
+      ${isIOS && !isInstalled() ? '<div class="card warn-card"><b>Install it first</b><p class="small">Tap Safari\'s <b>Share</b> button, then <b>Add to Home Screen</b>, and open Shred from your home screen to set up. On iPhone, anything you enter here in Safari stays in Safari - the home screen app starts fresh.</p></div>' : ''}
+      ${!isIOS && !isInstalled() && installEvt ? '<button class="btn ghost" data-act="install">Install Shred on this phone</button>' : ''}
+      <label class="field">What should we call you? <small>(optional)</small><input data-ob="name" value="${esc(ob.name)}" placeholder="Your first name" autocomplete="given-name"></label>
       <div class="card info"><b>How it works</b><ul>
         <li>Tell us your maxes once - every weight is worked out for you.</li>
         <li>Every workout: 10-min treadmill warm-up → weights → abs → cardio finisher.</li>
-        <li>A 12-week plan that gets heavier as you get stronger, with daily calorie and protein targets.</li></ul></div>`;
+        <li>A 12-week plan that gets heavier as you get stronger, with daily calorie and protein targets.</li></ul></div>
+      <p class="hint">You only set up once - everything you enter is saved on this phone and stays private to you.</p>
+      <label class="btn link file">Already use Shred? Restore from a backup<input type="file" accept="application/json,.json" id="importFile" hidden></label>`;
   } else if (ob.step === 1) {
     const u = ob.units;
     body = `<h2>About you</h2><p class="muted">Used to set your calories and starting weights.</p>
@@ -971,7 +986,7 @@ const actions = {
   'ob-max': (b) => { ob.maxes[b.dataset.l].mode = b.dataset.v; render(); },
   'ob-next': () => { const err = obValidate(); if (err) return toast(err); ob.step++; render(); $('.ob-body')?.scrollTo(0, 0); },
   'ob-back': () => { ob.step--; render(); },
-  'ob-finish': () => { S = draftState(); ob = null; save(); tab = 'today'; render(true); toast('Your plan is set. Let\'s go!'); },
+  'ob-finish': () => { S = draftState(); ob = null; save(); navigator.storage?.persist?.().catch(() => {}); tab = 'today'; render(true); toast('Your plan is set. Let\'s go!'); },
 
   tab: (b) => { tab = b.dataset.tab; render(true); },
   start: () => { unlockAudio(); startWorkout(); },
@@ -1114,7 +1129,7 @@ const actions = {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   },
   restart: () => { if (confirm('Go back to week 1? Your history and maxes are kept.')) { S.idx = 0; S.active = null; save(); tab = 'today'; render(true); } },
-  wipe: () => { if (confirm('Erase all your data on this device? This cannot be undone.')) { localStorage.removeItem(KEY); S = null; ob = null; render(true); } },
+  wipe: () => { if (confirm('Erase all your data on this device? This cannot be undone.')) { localStorage.removeItem(KEY); idbPut(null); S = null; ob = null; render(true); } },
 };
 
 document.addEventListener('click', (e) => {
@@ -1174,7 +1189,7 @@ document.addEventListener('change', async (e) => {
     const data = JSON.parse(await f.text());
     if (!data?.ready || !data.maxes) throw new Error();
     if (!confirm('Replace the data on this device with this backup?')) return;
-    S = data; save(); tab = 'today'; render(true); toast('Backup restored');
+    S = data; ob = null; save(); tab = 'today'; render(true); toast('Backup restored');
   } catch { toast('That file is not a Shred backup'); }
 });
 
@@ -1184,5 +1199,10 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && seg) keepAwake(); });
 
-render(true);
+(async () => {
+  // localStorage cleared by the browser? Bring back the IndexedDB copy.
+  if (!S) { try { const v = await idbGet(); if (v) { S = JSON.parse(v); localStorage.setItem(KEY, v); } } catch { /* none */ } }
+  if (S?.ready) navigator.storage?.persist?.().catch(() => {});
+  render(true);
+})();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

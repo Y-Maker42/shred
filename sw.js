@@ -1,5 +1,5 @@
 // Shred service worker: makes the app installable and work with no signal in the gym.
-const CACHE = 'shred-v3';
+const CACHE = 'shred-v4';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'program.js', 'food.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
