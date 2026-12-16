@@ -1,5 +1,5 @@
 // Shred - screens, workout tracking, timers. Data lives on the phone (localStorage).
-import { EX, GYMS, exDef, LIFTS, PHASES, SCHEDULES, WEEKS, buildSession, epley, gymOf, liftName, liftRatio, liftType, nutrition, platesPerSide, roundW, starterMax } from './program.js';
+import { EX, GOALS, GYMS, exDef, goalOf, LIFTS, PHASES, SCHEDULES, WEEKS, buildSession, epley, gymOf, liftName, liftRatio, liftType, nutrition, platesPerSide, roundW, starterMax } from './program.js';
 import { MEALS, NKEYS, STAPLES, foodTargets, getDetector, lookupBarcode, parseLabel, readLabelText, searchLocal, searchOFF } from './food.js';
 
 const KEY = 'shred-v1';
@@ -88,12 +88,12 @@ function obMax(lift) {
 
 function renderOnboarding() {
   if (!ob) ob = newDraft();
-  const steps = 5;
+  const steps = 6;
   const dots = `<div class="ob-dots">${Array.from({ length: steps }, (_, i) => `<i class="${i <= ob.step ? 'on' : ''}"></i>`).join('')}</div>`;
   let body = '';
   if (ob.step === 0) {
     body = `<div class="ob-hero"><img src="icons/icon.svg" alt="" width="84" height="84"><h1>Shred</h1>
-      <p>Your plan to lose fat, build muscle and get visible abs. Mostly weights, with smart cardio in every workout.</p></div>
+      <p>Your all-in-one plan to get in shape: workouts built from your maxes, cardio, food tracking and body stats - whether you want to lose fat or build muscle.</p></div>
       ${isIOS && !isInstalled() ? '<div class="card warn-card"><b>Install it first</b><p class="small">Tap Safari\'s <b>Share</b> button, then <b>Add to Home Screen</b>, and open Shred from your home screen to set up. On iPhone, anything you enter here in Safari stays in Safari - the home screen app starts fresh.</p></div>' : ''}
       ${!isIOS && !isInstalled() && installEvt ? '<button class="btn ghost" data-act="install">Install Shred on this phone</button>' : ''}
       <label class="field">What should we call you? <small>(optional)</small><input data-ob="name" value="${esc(ob.name)}" placeholder="Your first name" autocomplete="given-name"></label>
@@ -104,7 +104,13 @@ function renderOnboarding() {
       <p class="hint">You only set up once - everything you enter is saved on this phone and stays private to you.</p>
       <label class="btn link file">Already use Shred? Restore from a backup<input type="file" accept="application/json,.json" id="importFile" hidden></label>`;
   } else if (ob.step === 1) {
+    body = `<h2>What's your goal?</h2><p class="muted">Your calories, protein, weights, sets, rest times and cardio are all set from this. You can change it any time.</p>
+      ${Object.entries(GOALS).map(([k, g]) => `<button class="choice goal ${ob.aim === k ? 'on' : ''}" data-act="ob-set" data-f="aim" data-v="${k}"><span class="g-ic">${g.icon}</span><div><b>${g.name}</b><small>${g.desc}</small></div></button>`).join('')}`;
+  } else if (ob.step === 2) {
     const u = ob.units;
+    const G = GOALS[ob.aim];
+    const w = num(ob.weight);
+    const sug = w > 30 ? Math.round(w * (1 + G.goalPct)) : '';
     body = `<h2>About you</h2><p class="muted">Used to set your calories and starting weights.</p>
       <label class="field">Units</label>${seg3('units', u, [['lb', 'Pounds (lb)'], ['kg', 'Kilos (kg)']])}
       <label class="field">Sex (for the calorie formula)</label>${seg3('sex', ob.sex, [['male', 'Male'], ['female', 'Female']])}
@@ -112,12 +118,12 @@ function renderOnboarding() {
       ${u === 'lb' ? `<label class="field">Height<div class="two tight"><div class="suffix"><input type="number" inputmode="numeric" data-ob="ft" value="${esc(ob.ft)}"><span>ft</span></div><div class="suffix"><input type="number" inputmode="numeric" data-ob="inch" value="${esc(ob.inch)}"><span>in</span></div></div></label>`
         : `<label class="field">Height<div class="suffix"><input type="number" inputmode="numeric" data-ob="cm" value="${esc(ob.cm)}"><span>cm</span></div></label>`}</div>
       <div class="two"><label class="field">Weight now<div class="suffix"><input type="number" inputmode="decimal" data-ob="weight" value="${esc(ob.weight)}"><span>${u}</span></div></label>
-      <label class="field">Goal weight<div class="suffix"><input type="number" inputmode="decimal" data-ob="goal" value="${esc(ob.goal)}"><span>${u}</span></div></label></div>
-      <p class="hint">Not sure of a goal? Aim for about 10% below your current weight - you can change it any time.</p>
+      <label class="field">Goal weight<div class="suffix"><input type="number" inputmode="decimal" data-ob="goal" value="${esc(ob.goal)}" placeholder="${sug}"><span>${u}</span></div></label></div>
+      <p class="hint">${G.cal > 0 ? 'Bulking: aim for about 5-10% above your current weight, gained slowly so it is mostly muscle.' : `Not sure? Leave it blank and we will use about ${Math.round(Math.abs(G.goalPct) * 100)}% ${G.cal < 0 ? 'below' : 'from'} your current weight. You can change it any time.`}</p>
       <div class="two"><label class="field">Waist <small>(optional)</small><div class="suffix"><input type="number" inputmode="decimal" data-ob="waist" value="${esc(ob.waist)}"><span>${u === 'kg' ? 'cm' : 'in'}</span></div></label>
       <label class="field">Body fat <small>(optional)</small><div class="suffix"><input type="number" inputmode="decimal" data-ob="bf" value="${esc(ob.bf)}"><span>%</span></div></label></div>
       <p class="hint">Waist: measure around your belly button. You can add chest, arms, thighs and more in the Body tab.</p>`;
-  } else if (ob.step === 2) {
+  } else if (ob.step === 3) {
     const exps = [['new', 'New to lifting', 'Less than 6 months, or coming back after a long break.'], ['some', 'Some experience', 'You know your way around a barbell.'], ['experienced', 'Experienced', 'Lifting consistently for 2+ years.']];
     const days = [[3, '3 days', 'Full-body workouts. Great if you are busy.'], [4, '4 days', 'Upper / lower split. The sweet spot for most people.'], [5, '5 days', '4 lifting days plus a cardio-and-abs day. Fastest results.']];
     const gyms = [['pf', 'Planet Fitness', 'Smith machines, dumbbells and the PF machines. Every exercise uses PF names.'], ['full', 'Full gym', 'Squat racks and free barbells for squat, bench and deadlift.']];
@@ -125,7 +131,7 @@ function renderOnboarding() {
       <label class="field">Where do you train?</label>${gyms.map(([v, t, d]) => `<button class="choice ${ob.gym === v ? 'on' : ''}" data-act="ob-set" data-f="gym" data-v="${v}"><b>${t}</b><small>${d}</small></button>`).join('')}
       <label class="field">Experience</label>${exps.map(([v, t, d]) => `<button class="choice ${ob.exp === v ? 'on' : ''}" data-act="ob-set" data-f="exp" data-v="${v}"><b>${t}</b><small>${d}</small></button>`).join('')}
       <label class="field">Days per week at the gym</label>${days.map(([v, t, d]) => `<button class="choice ${ob.dpw === v ? 'on' : ''}" data-act="ob-set" data-f="dpw" data-v="${v}"><b>${t}</b><small>${d}</small></button>`).join('')}`;
-  } else if (ob.step === 3) {
+  } else if (ob.step === 4) {
     body = `<h2>Your maxes</h2><p class="muted">Your 1-rep max is the most you can lift once with good form. Do not know it? Enter a recent set (like 135 x 8) or tap "Not sure" - the app adjusts as you log workouts.</p>
       ${ob.gym === 'pf' ? '<p class="hint">Smith machine: count only the plates, not the bar. Cable machines with two stacks: enter what is on one stack (per arm). Machines with one stack: the number on the stack.</p>' : ''}
       ${Object.keys(LIFTS).map(obMax).join('')}`;
@@ -135,29 +141,40 @@ function renderOnboarding() {
     body = `<h2>Your plan is ready${ob.name ? ', ' + esc(ob.name) : ''}</h2>
       <div class="card"><b>${draft.dpw} workouts a week · 12 weeks</b><p class="muted small">Suggested days: ${SCHEDULES[draft.dpw].calendar}. ${SCHEDULES[draft.dpw].days.map((k) => buildSession(draft, SCHEDULES[draft.dpw].days.indexOf(k)).title).join(', ')}.</p>
       <div class="maxes-row">${Object.keys(LIFTS).map((l) => `<div><small>${liftName(l, draft.gym).replace(/^Smith machine /, 'Smith ')}</small><b>${shownMax(l, draft)}</b></div>`).join('')}</div></div>
-      <div class="card"><b>Eat for fat loss</b>
+      <div class="card goal-card"><span class="g-ic">${GOALS[draft.profile.aim].icon}</span><div><small class="eyebrow">Your goal</small><b>${GOALS[draft.profile.aim].name}</b><p class="muted small">${GOALS[draft.profile.aim].desc}</p></div></div>
+      <div class="card"><b>${n.gaining ? 'Eat to build muscle' : 'Eat for fat loss'}</b>
         <div class="macro-big"><div><b>${n.cals.toLocaleString()}</b><small>calories / day</small></div><div><b>${n.protein} g</b><small>protein / day</small></div></div>
-        <p class="muted small">That is about 20% below what you burn (${n.tdee.toLocaleString()}), for roughly ${n.perWeek} ${draft.units} of fat loss a week${n.weeks ? ` - goal in about ${n.weeks} weeks` : ''}. High protein keeps your muscle while the fat comes off.</p></div>
-      <div class="card info"><b>About those abs</b><p class="small">Everyone has abs - they show up once body fat is low enough (roughly 10-12% for men, 18-20% for women). The calorie target and cardio get you there; the core work in every session makes them thicker so they pop sooner.</p></div>
+        <p class="muted small">${goalNote(n, draft.units)}</p></div>
+      ${n.gaining ? '<div class="card info"><b>Lean bulk</b><p class="small">A small surplus plus heavy lifting builds muscle with little fat. If the scale climbs more than 1% a month faster than planned, trim 150 calories.</p></div>' : ''}
+      <div class="card info" ${n.gaining ? 'hidden' : ''}><b>About those abs</b><p class="small">Everyone has abs - they show up once body fat is low enough (roughly 10-12% for men, 18-20% for women). The calorie target and cardio get you there; the core work in every session makes them thicker so they pop sooner.</p></div>
       <p class="hint">This is general fitness guidance, not medical advice. Check with a doctor before starting if you have any health conditions.</p>`;
   }
-  const last = ob.step === 4;
+  const last = ob.step === 5;
   return `<div class="ob"><div class="ob-body">${dots}${body}</div>
     <div class="ob-foot">${ob.step > 0 ? '<button class="btn ghost" data-act="ob-back">Back</button>' : '<span></span>'}
     <button class="btn primary" data-act="${last ? 'ob-finish' : 'ob-next'}">${last ? 'Start my plan' : 'Next'}</button></div></div>`;
 }
 
+function goalNote(n, u) {
+  const goal = n.weeks ? ` - goal in about ${n.weeks} weeks` : '';
+  if (n.gaining) return `That is about ${n.pct}% above what you burn (${n.tdee.toLocaleString()}), for roughly ${n.perWeek} ${u} of gain a week${goal}. Plenty of protein and carbs fuel heavier lifting.`;
+  return `That is about ${n.pct}% below what you burn (${n.tdee.toLocaleString()}), for roughly ${n.perWeek} ${u} of fat loss a week${goal}. High protein keeps your muscle while the fat comes off.`;
+}
+
 function obHeightCm() { return ob.units === 'lb' ? Math.round(((num(ob.ft) || 0) * 12 + (num(ob.inch) || 0)) * 2.54) : num(ob.cm); }
 
 function obValidate() {
-  if (ob.step === 1) {
+  if (ob.step === 1 && !ob.aim) return 'Pick a goal to continue.';
+  if (ob.step === 2) {
     const a = num(ob.age), h = obHeightCm(), w = num(ob.weight), g = num(ob.goal);
     if (!(a >= 13 && a <= 90)) return 'Please enter your age.';
     if (!(h >= 120 && h <= 230)) return 'Please enter your height.';
     if (!(w > 30)) return 'Please enter your weight.';
     if (ob.goal && !(g > 30)) return 'Goal weight does not look right.';
+    if (ob.goal && GOALS[ob.aim].cal > 0 && g < w) return 'For a bulk, your goal weight should be above your current weight.';
+    if (ob.goal && GOALS[ob.aim].cal < -0.15 && g > w) return 'For this goal, your goal weight should be below your current weight.';
   }
-  if (ob.step === 3) {
+  if (ob.step === 4) {
     for (const l of Object.keys(LIFTS)) {
       const d = ob.maxes[l];
       if (d.mode === 'know' && !(num(d.v) > 0)) return `Enter your ${liftName(l, ob.gym).toLowerCase()} max, or pick "Not sure".`;
@@ -180,7 +197,7 @@ function draftState() {
   }
   return {
     ready: true, v: 1, units, gym: ob.gym, dpw: Number(ob.dpw), maxes, estimated,
-    profile: { name: ob.name.trim(), sex: ob.sex, age: num(ob.age), heightCm: obHeightCm(), weight, goal: num(ob.goal) || r1(weight * 0.9), exp: ob.exp },
+    profile: { name: ob.name.trim(), sex: ob.sex, age: num(ob.age), heightCm: obHeightCm(), weight, goal: num(ob.goal) || Math.round(weight * (1 + GOALS[ob.aim || 'trim'].goalPct)), exp: ob.exp, aim: ob.aim || 'trim' },
     cycle: 1, idx: 0, adj: {}, log: [], habits: {}, active: null, autoRest: true,
     weights: [{ date: localDate(), w: weight, ...(num(ob.waist) > 0 ? { waist: num(ob.waist) } : {}), ...(num(ob.bf) > 0 ? { bf: num(ob.bf) } : {}) }],
     maxHistory: [{ date: localDate(), cycle: 1, ...maxes }],
@@ -230,13 +247,13 @@ function viewToday() {
   const ft = totals(dayFood(today));
   if (ft.p >= n.protein) h.protein = true;
   if ((S.water?.[today] || 0) >= 12) h.water = true;
-  const habits = [['steps', '8-10k steps'], ['protein', `${n.protein} g protein`], ['cals', `Under ${n.cals.toLocaleString()} cal`], ['water', '3 L water'], ['sleep', '7+ hrs sleep']];
+  const habits = [['steps', '8-10k steps'], ['protein', `${n.protein} g protein`], ['cals', `${n.gaining ? 'Hit' : 'Under'} ${n.cals.toLocaleString()} cal`], ['water', '3 L water'], ['sleep', '7+ hrs sleep']];
   const weighed = S.weights.find((x) => x.date === today);
   const doneToday = S.log.filter((x) => x.date === today).length;
   const greet = (() => { const hr = new Date().getHours(); return hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening'; })();
   return `
     <div class="page-head"><small>${greet}${S.profile.name ? ', ' + esc(S.profile.name) : ''}</small><h1>${doneToday ? 'Nice work today' : 'Today'}</h1></div>
-    <div class="phase-line"><span class="chip phase-${s.phase.toLowerCase()}">${s.phase}</span> Cycle ${S.cycle} · Week ${s.week} of 12</div>
+    <div class="phase-line"><span class="chip goal-chip">${goalOf(S.profile).icon} ${goalOf(S.profile).name}</span><span class="chip phase-${s.phase.toLowerCase()}">${s.phase}</span> Cycle ${S.cycle} · Week ${s.week} of 12</div>
     ${weekStrip()}
     <div class="card next">
       <small class="eyebrow">${doneToday ? 'Next workout' : 'Up next'} · ~${estMinutes(s)} min</small>
@@ -396,7 +413,8 @@ function viewPlan() {
   const open = ui.planOpen ?? curWeek;
   const sched = SCHEDULES[S.dpw];
   return `
-    <div class="page-head"><small>Cycle ${S.cycle} · ${S.dpw} days a week</small><h1>Your 12-week plan</h1></div>
+    <div class="page-head"><small>${goalOf(S.profile).icon} ${goalOf(S.profile).name} · Cycle ${S.cycle} · ${S.dpw} days a week</small><h1>Your 12-week plan</h1></div>
+    <div class="card goal-card"><span class="g-ic">${goalOf(S.profile).icon}</span><div><b>${goalOf(S.profile).name} plan</b><p class="muted small">${goalOf(S.profile).desc}</p></div><button class="btn small ghost" data-act="tab" data-tab="me">Change</button></div>
     <div class="card info small-text"><b>Every workout looks like this</b>
       <ol class="flow"><li><b>10 min treadmill</b> warm-up, building to a hill</li><li><b>Weights</b> - one big lift, then 4-6 muscle builders</li><li><b>Abs circuit</b> - 3 exercises, changes every session</li><li><b>Cardio finisher</b> - incline walk or intervals, 10-15 min</li></ol>
       <p class="muted">Suggested days: ${sched.calendar}. On rest days, walk - 8-10k steps does more for fat loss than people think.</p></div>
@@ -477,18 +495,19 @@ function viewBody() {
   const has = BODY.filter(([k]) => pts.some((p) => p[k] != null));
   const metric = has.some(([k]) => k === ui.metric) ? ui.metric : 'w';
   const lw = latest('w'), fw = firstOf('w');
-  const toGo = lw ? r1(lw.w - S.profile.goal) : null;
+  const gainGoal = goalOf(S.profile).cal > 0;
+  const toGo = lw ? r1(gainGoal ? S.profile.goal - lw.w : lw.w - S.profile.goal) : null;
   const navy = navyBF(latest('neck') && latest('waist') ? { neck: latest('neck').neck, waist: latest('waist').waist, hips: latest('hips')?.hips } : null);
   const bfNow = latest('bf')?.bf ?? navy;
-  const goodDown = ['w', 'bf', 'waist', 'hips', 'neck', 'thigh'];
+  const goodDown = gainGoal ? ['bf', 'waist'] : ['w', 'bf', 'waist', 'hips', 'neck', 'thigh'];
   return `
     <div class="page-head"><small>Weight & measurements</small><h1>Body</h1></div>
     <div class="tiles three">
       <div><b>${lw ? lw.w : '-'}</b><small>${U()} now</small></div>
-      <div><b class="${lw && fw && lw.w < fw.w ? 'good' : ''}">${lw && fw ? (lw.w - fw.w > 0 ? '+' : '') + r1(lw.w - fw.w) : '-'}</b><small>${U()} since start</small></div>
+      <div><b class="${lw && fw && (gainGoal ? lw.w > fw.w : lw.w < fw.w) ? 'good' : ''}">${lw && fw ? (lw.w - fw.w > 0 ? '+' : '') + r1(lw.w - fw.w) : '-'}</b><small>${U()} since start</small></div>
       <div><b>${toGo == null ? '-' : toGo > 0 ? toGo : '✓'}</b><small>${toGo > 0 ? `${U()} to goal` : 'goal'}</small></div>
     </div>
-    ${bfNow != null ? `<div class="card row-between"><div><b>${bfNow}% body fat</b><small class="muted block">${latest('bf') ? 'from your last entry' : 'estimated from your neck & waist (tape-measure method)'}</small></div><span class="chip phase-build">${S.profile.sex === 'female' ? (bfNow <= 20 ? 'abs zone' : `${r1(bfNow - 20)}% to abs`) : bfNow <= 12 ? 'abs zone' : `${r1(bfNow - 12)}% to abs`}</span></div>` : ''}
+    ${bfNow != null && !gainGoal ? `<div class="card row-between"><div><b>${bfNow}% body fat</b><small class="muted block">${latest('bf') ? 'from your last entry' : 'estimated from your neck & waist (tape-measure method)'}</small></div><span class="chip phase-build">${S.profile.sex === 'female' ? (bfNow <= 20 ? 'abs zone' : `${r1(bfNow - 20)}% to abs`) : bfNow <= 12 ? 'abs zone' : `${r1(bfNow - 12)}% to abs`}</span></div>` : ''}
     <h3>Trend</h3>
     <div class="card">
       ${has.length > 1 ? `<div class="chips">${has.map(([k, l]) => `<button class="${metric === k ? 'on' : ''}" data-act="metric" data-k="${k}">${l.replace(' (flexed)', '')}</button>`).join('')}</div>` : ''}
@@ -503,7 +522,7 @@ function viewBody() {
     </div>
     ${has.length ? `<h3>Since you started</h3><div class="card">${has.map(([k, l, u]) => {
       const a = firstOf(k), b = latest(k), d = r1(b[k] - a[k]);
-      const good = goodDown.includes(k) ? d < 0 : k === 'arm' ? d > 0 : false;
+      const good = goodDown.includes(k) ? d < 0 : k === 'arm' || (gainGoal && ['w', 'chest', 'thigh'].includes(k)) ? d > 0 : false;
       return `<div class="row-between maxrow"><span>${l}</span><span>${a[k]} → <b>${b[k]} ${bodyUnit(u)}</b> ${d ? `<small class="${good ? 'good' : 'muted'}">${d > 0 ? '+' : ''}${d}</small>` : ''}</span></div>`;
     }).join('')}</div>` : ''}
     <details class="card how"><summary>How to measure</summary><ul class="small">
@@ -526,7 +545,7 @@ function viewProgress() {
     <div class="tiles">
       <div><b>${S.log.length}</b><small>workouts</small></div>
       <div><b>${thisWeek}/${S.dpw}</b><small>this week</small></div>
-      <div><b class="${change < 0 ? 'good' : ''}">${change > 0 ? '+' : ''}${change}</b><small>${U()} change</small></div>
+      <div><b class="${(goalOf(S.profile).cal > 0 ? change > 0 : change < 0) ? 'good' : ''}">${change > 0 ? '+' : ''}${change}</b><small>${U()} change</small></div>
       <div><b>${weekStreak()}</b><small>week streak</small></div>
     </div>
     <h3>Bodyweight</h3>
@@ -574,6 +593,7 @@ function viewFood() {
   const list = dayFood(d);
   const t = totals(list), T = targets();
   const left = T.kcal - t.kcal;
+  const gaining = goalOf(S.profile).cal > 0;
   const macroK = t.p * 4 + t.c * 4 + t.f * 9;
   const split = macroK ? [['p', t.p * 4], ['c', t.c * 4], ['f', t.f * 9]].map(([k, v]) => [k, Math.round((v / macroK) * 100)]) : null;
   const water = (S.water && S.water[d]) || 0;
@@ -590,7 +610,7 @@ function viewFood() {
       <div class="energy-nums">
         <div><small>Target</small><b>${kc(T.kcal)}</b></div>
         <div><small>Eaten</small><b>${kc(t.kcal)}</b></div>
-        <div><small>${left >= 0 ? 'Remaining' : 'Over'}</small><b class="${left >= 0 ? 'good' : 'bad'}">${kc(Math.abs(left))}</b></div>
+        <div><small>${left >= 0 ? (gaining ? 'To go' : 'Remaining') : 'Over'}</small><b class="${left >= 0 ? 'good' : gaining ? '' : 'bad'}">${kc(Math.abs(left))}</b></div>
       </div>
     </div>
     <div class="card">
@@ -797,6 +817,9 @@ function viewMe() {
   const ftin = Math.round(p.heightCm / 2.54);
   return `
     <div class="page-head"><small>Settings & nutrition</small><h1>${esc(p.name || 'Me')}</h1></div>
+    <h3>Goal</h3>
+    <div class="goal-grid">${Object.entries(GOALS).map(([k, g]) => `<button class="${goalOf(p) === g ? 'on' : ''}" data-act="set-goal" data-v="${k}"><span>${g.icon}</span><b>${g.name}</b></button>`).join('')}</div>
+    <p class="hint">${goalOf(p).desc}</p>
     <h3>Nutrition</h3>
     <div class="card">
       <div class="macro-big"><div><b>${n.cals.toLocaleString()}</b><small>calories</small></div><div><b>${n.protein} g</b><small>protein</small></div></div>
@@ -1103,6 +1126,16 @@ const actions = {
     if (S.active) return toast('Finish or cancel your workout first');
     const week = Math.floor(S.idx / S.dpw);
     S.dpw = d; S.idx = week * d; save(); render(); toast(`Switched to ${d} days a week`);
+  },
+  'set-goal': (b) => {
+    const p = S.profile, G = GOALS[b.dataset.v];
+    if (goalOf(p) === G) return;
+    p.aim = b.dataset.v;
+    // Goal weight must point the right way (up for a bulk, down for a cut).
+    if ((G.cal > 0 && p.goal <= p.weight) || (G.cal < -0.15 && p.goal >= p.weight)) p.goal = Math.round(p.weight * (1 + G.goalPct));
+    save(); render();
+    const n = nutrition(p, U(), S.dpw);
+    toast(`${G.name}: ${n.cals.toLocaleString()} cal, ${n.protein} g protein - workouts updated`);
   },
   'set-gym': (b) => {
     if (b.dataset.v === gymOf(S)) return;

@@ -87,6 +87,16 @@ export const PF = {
   pallof: { equip: 'Cable station - or the torso rotation machine' },
 };
 
+// The four goals. cal = calories vs what you burn, protein = grams per lb, rate = weekly change as a share of bodyweight.
+// Training tweaks: mainPct (heavier big lifts), accSets/accReps (more sets/reps), rest (seconds), core (extra abs round), cardio.
+export const GOALS = {
+  shape: { name: 'Get in shape', icon: '💪', desc: 'Get stronger and fitter and lose a little fat. Small calorie deficit, balanced plan.', cal: -0.1, protein: 0.9, fat: 0.28, rate: 0.004, goalPct: -0.04, mainPct: 0, accSets: 0, accReps: 0, rest: 0, core: 0, cardio: 'normal' },
+  trim: { name: 'Trim', icon: '✂️', desc: 'Lose fat steadily and tone up while keeping your muscle. Moderate deficit.', cal: -0.2, protein: 1.0, fat: 0.27, rate: 0.0075, goalPct: -0.08, mainPct: 0, accSets: 0, accReps: 0, rest: 0, core: 0, cardio: 'normal' },
+  shred: { name: 'Shred', icon: '🔥', desc: 'Fastest fat loss for visible abs. Bigger deficit, highest protein, more cardio, shorter rests.', cal: -0.25, protein: 1.1, fat: 0.25, rate: 0.01, goalPct: -0.12, mainPct: 0, accSets: 0, accReps: 2, rest: -15, core: 1, cardio: 'more' },
+  bulk: { name: 'Bulk', icon: '🏋️', desc: 'Build muscle and size. Small calorie surplus, heavier lifting, extra sets, light cardio.', cal: 0.1, protein: 0.9, fat: 0.27, rate: 0.004, goalPct: 0.07, mainPct: 0.025, accSets: 1, accReps: 0, rest: 0, mainRest: 30, core: 0, cardio: 'less' },
+};
+export const goalOf = (p) => GOALS[(p && p.aim) || 'trim'];
+
 export const GYMS = { pf: 'Planet Fitness', full: 'Full gym (barbells)' };
 export const gymOf = (S) => S.gym || 'pf';
 export const exDef = (id, gym) => (gym === 'pf' && PF[id] ? { ...EX[id], ...PF[id] } : EX[id]);
@@ -183,19 +193,21 @@ export function buildSession(S, idx) {
   const wi = Math.min(11, Math.floor(idx / dpw));
   const dayIdx = idx % dpw;
   const W = WEEKS[wi];
+  const G = goalOf(S.profile);
+  const light = W.deload || W.test; // goal tweaks pause on deload and test weeks
   const key = SCHEDULES[dpw].days[dayIdx];
   const D = DAYS[key];
   const adj = (id) => (S.adj && S.adj[id]) || 1;
   const gym = gymOf(S);
 
-  const ex = (id) => {
+  const ex = (id, pos) => {
     const e = exDef(id, gym);
-    const o = { id, name: e.name, type: e.type, perArm: !!e.perArm, equip: e.equip || '', main: !!e.main, cue: e.cue, note: e.note || '', rest: W.deload ? Math.min(e.rest, 90) : e.rest, sets: [] };
+    const o = { id, name: e.name, type: e.type, perArm: !!e.perArm, equip: e.equip || '', main: !!e.main, cue: e.cue, note: e.note || '', rest: W.deload ? Math.min(e.rest, 90) : Math.max(45, e.rest + (e.main ? G.mainRest || 0 : G.rest)), sets: [] };
     if (e.main) {
       o.mainRatio = e.ratio || 1;
       const max = S.maxes[e.base] * o.mainRatio * adj(id);
       const specs = W.main.custom || Array.from({ length: W.main.sets }, () => ({ reps: W.main.reps, pct: W.main.pct }));
-      o.sets = specs.map((s) => ({ w: roundW(max * s.pct, e.type, units), reps: s.reps, amrap: !!s.amrap }));
+      o.sets = specs.map((s) => ({ w: roundW(max * (s.pct + (light ? 0 : G.mainPct)), e.type, units), reps: s.reps, amrap: !!s.amrap }));
       const top = Math.max(...o.sets.map((s) => s.w));
       // Barbell starts with the empty bar, Smith with the empty Smith bar (0 = no plates), machines/cables light.
       const bar = e.type === 'barbell' ? (units === 'kg' ? 20 : 45) : e.type === 'smith' ? 0 : roundW(top * 0.35, e.type, units);
@@ -206,8 +218,9 @@ export function buildSession(S, idx) {
       }
       o.warmup = wu;
     } else {
-      const reps = W.acc.reps + (e.addReps || 0);
-      const nSets = W.acc.sets;
+      const reps = W.acc.reps + (e.addReps || 0) + (light ? 0 : G.accReps);
+      // Bulk's extra set goes on the two big moves right after the main lift, keeping sessions a sensible length.
+      const nSets = W.acc.sets + (light || pos > 2 ? 0 : G.accSets);
       let w = null;
       if (e.base) w = roundW(S.maxes[e.base] * e.ratio * adj(id) * repPct(reps) * W.accF, e.type, units);
       o.sets = Array.from({ length: nSets }, () => ({ w, reps: id === 'pullup' ? Math.max(5, reps - 4) : reps }));
@@ -219,10 +232,10 @@ export function buildSession(S, idx) {
   const core = (id) => {
     const e = exDef(id, gym);
     const b = W.block;
-    const nSets = W.deload || W.test ? 2 : 3;
+    const nSets = light ? 2 : 3 + G.core;
     let w = null;
     if (e.base && e.type !== 'bodyweight') w = roundW(S.maxes[e.base] * e.ratio * adj(id) * repPct(e.reps[b]), e.type, units);
-    const o = { id, name: e.name, type: e.type, equip: e.equip || '', core: true, cue: e.cue, target: CORE_TARGET[id], note: e.note || '', rest: e.rest, timed: !!e.time };
+    const o = { id, name: e.name, type: e.type, equip: e.equip || '', core: true, cue: e.cue, target: CORE_TARGET[id], note: e.note || '', rest: Math.max(20, e.rest + Math.min(0, G.rest)), timed: !!e.time };
     o.sets = Array.from({ length: nSets }, () => (e.time ? { w: null, reps: e.time[b], timed: true } : { w, reps: e.reps[b] }));
     return o;
   };
@@ -233,9 +246,9 @@ export function buildSession(S, idx) {
   return {
     idx, week: wi + 1, dayIdx, key, title: D.title, focus: D.focus, kind: D.kind, phase: W.phase, deload: !!W.deload, test: !!W.test,
     warmup: warmupCardio(W),
-    lifts: D.lifts.map(ex),
+    lifts: D.lifts.map((id, i) => ex(id, i)),
     core: coreIds.map(core),
-    finisher: finisher(W, D.kind, dayIdx),
+    finisher: finisher(W, D.kind, dayIdx, G),
   };
 }
 
@@ -273,7 +286,21 @@ function intervals(rounds) {
   };
 }
 
-function finisher(W, kind, dayIdx) {
+function finisher(W, kind, dayIdx, G) {
+  if (G.cardio === 'less') {
+    // Bulking: keep cardio for heart health, not calorie burn.
+    if (kind === 'cond') return { ...incline(20, 'Easy 20-minute incline walk - good for your heart and recovery without eating into the calories you need to grow.'), first: true };
+    return incline(8, 'Easy 8 minutes at a moderate incline. Light on purpose - while bulking, the calories go to building muscle.');
+  }
+  const more = G.cardio === 'more' && !(W.deload || W.test);
+  if (more) {
+    // Shredding: a bit more cardio every session.
+    if (kind === 'cond') return { ...incline([40, 45, 45][W.block], 'Long steady incline walk at 10-12%, about 3.0 mph. This is the main event today.'), first: true };
+    const upper = kind === 'upper' || (kind === 'full' && dayIdx === 1);
+    if (W.block === 0) return incline(upper ? 17 : 15);
+    if (W.block === 1) return upper ? intervals(10) : incline(17);
+    return upper ? intervals(12) : incline(20);
+  }
   if (kind === 'cond') {
     const min = W.deload || W.test ? 25 : [30, 35, 40][W.block];
     return { ...incline(min, 'Long steady incline walk at 10-12%, about 3.0 mph - you should be able to talk but not sing. This is the main event today.'), first: true };
@@ -287,18 +314,22 @@ function finisher(W, kind, dayIdx) {
 
 // ---- nutrition (Mifflin-St Jeor) ----
 export function nutrition(p, units, dpw) {
+  const G = goalOf(p);
   const lb = units === 'kg' ? p.weight * 2.2046 : p.weight;
-  const goalLb = units === 'kg' ? p.goal * 2.2046 : p.goal;
+  const goalLb = (units === 'kg' ? p.goal * 2.2046 : p.goal) || lb;
   const kg = lb / 2.2046;
   const bmr = 10 * kg + 6.25 * p.heightCm - 5 * p.age + (p.sex === 'female' ? -161 : 5);
   const act = { 3: 1.4, 4: 1.47, 5: 1.55 }[dpw] || 1.45;
   const tdee = bmr * act;
   const floor = p.sex === 'female' ? 1300 : 1600;
-  const cals = Math.max(floor, Math.round((tdee * 0.8) / 10) * 10);
-  const protein = Math.round(Math.max(goalLb || lb, lb * 0.75));
-  const fat = Math.round((cals * 0.27) / 9);
+  const cals = Math.max(floor, Math.round((tdee * (1 + G.cal)) / 10) * 10);
+  // Cutting: protein from your goal weight (never below 75% of current); building: from your current weight.
+  const ref = G.cal < 0 ? Math.max(goalLb, lb * 0.75) : lb;
+  const protein = Math.round(ref * G.protein);
+  const fat = Math.round((cals * G.fat) / 9);
   const carbs = Math.max(50, Math.round((cals - protein * 4 - fat * 9) / 4));
-  const toLose = Math.max(0, lb - (goalLb || lb));
-  const weeks = toLose ? Math.ceil(Math.log((goalLb) / lb) / Math.log(1 - 0.0075)) : 0;
-  return { tdee: Math.round(tdee / 10) * 10, cals, protein, fat, carbs, weeks, perWeek: +(units === 'kg' ? kg * 0.0075 : lb * 0.0075).toFixed(1) };
+  const gaining = G.cal > 0;
+  const rightWay = gaining ? goalLb > lb : goalLb < lb;
+  const weeks = rightWay ? Math.ceil(Math.log(goalLb / lb) / Math.log(gaining ? 1 + G.rate : 1 - G.rate)) : 0;
+  return { tdee: Math.round(tdee / 10) * 10, cals, protein, fat, carbs, weeks, gaining, pct: Math.round(Math.abs(G.cal) * 100), perWeek: +((units === 'kg' ? kg : lb) * G.rate).toFixed(1) };
 }

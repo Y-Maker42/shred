@@ -12,7 +12,8 @@ Try it on this computer
   Double-click "Open Shred.bat".
 
 First launch
-  It asks your age, height, weight, goal weight (waist and body fat optional), where you train
+  First pick a goal - Get in shape, Trim, Shred or Bulk. It sets your calories, protein,
+  weights, sets, rest times and cardio (change it any time in Me). Then it asks your age, height, weight, goal weight (waist and body fat optional), where you train
   (Planet Fitness or a full gym), experience, how many days a week you can train, and your maxes.
   Planet Fitness mode: Smith machine only for squat, Romanian deadlift and hip thrust; everything
   else has a plain name (Shoulder press, Chest press...) plus which PF machines work for it.

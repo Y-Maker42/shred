@@ -386,3 +386,16 @@ input, select, textarea { font-size: 16px !important; }
 .qty input { font-size: 20px !important; }
 .card.warn-card { border-color: #5a4512; background: linear-gradient(160deg, #2a2110, var(--card) 70%); }
 .card.warn-card b { color: #fcd34d; }
+
+/* goals */
+.choice.goal { display: flex; align-items: center; gap: 14px; }
+.g-ic { font-size: 28px; width: 44px; height: 44px; display: grid; place-items: center; background: var(--card-2); border-radius: 12px; flex: 0 0 auto; }
+.card.goal-card { display: flex; align-items: center; gap: 12px; }
+.card.goal-card > div { flex: 1; }
+.card.goal-card b { font-size: 17px; }
+.card.goal-card p { margin: 2px 0 0; }
+.goal-chip { background: rgba(198, 244, 50, .12); color: var(--accent); text-transform: none; letter-spacing: 0; }
+.goal-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.goal-grid button { display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 2px; text-align: center; font-size: 12.5px; }
+.goal-grid button span { font-size: 22px; }
+.goal-grid button.on { border-color: var(--accent); background: #1a2112; }
