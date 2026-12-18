@@ -16,15 +16,16 @@ const entry = (rank, food, extra = '', side = NOSIDE) => { // side: words that o
   return { rank, food, name, side, words: [...new Set([...name, ...norm(`${food.brand || ''} ${extra}`).split(' ').map(stem)])].filter(Boolean) };
 };
 const builds = BUILDS.map((b) => entry(0, { ...buildFood(b, fillSel(b)), unit: 'Pick what you got', build: { id: b.id } }, `${b.aka || ''} ${b.chain ? CHAINS[b.chain][1] : ''}`, new Set(norm(b.aka || '').split(' ').map(stem))));
-const chains = CHAIN_FOODS.map(([id, name, unit, grams, n]) => {
+const chains = CHAIN_FOODS.map(([id, name, unit, grams, n, sizes, section]) => {
   const [brand, aka] = CHAINS[id.split('/')[0]];
-  return entry(2, { name, brand, unit, grams, n: toN(n), src: 'chain' }, aka);
+  return { ...entry(2, { name, brand, unit, grams, n: toN(n), src: 'chain', ...(sizes ? { sizes, portion: sizes.findIndex((s) => s[0] === unit) } : {}) }, aka), section };
 });
 const staples = [...STAPLES.map((f) => entry(1, f)), ...COMMON.map(([name, unit, grams, kcal, p, c, f, fiber, sugar, sodium, aka]) => entry(1, { name, unit, grams, n: { kcal, p, c, f, fiber, sugar, sodium }, src: 'staple' }, aka))];
 let usda = [];
 
 // A USDA food at one of its serving sizes; the per-100 g numbers stay with it so you can switch size.
 export function atPortion(food, i) {
+  if (food.sizes) return { ...food, portion: i, unit: food.sizes[i][0], n: toN(food.sizes[i][1]) }; // Small / Medium / Large drinks
   const [unit, grams] = food.portions[i];
   return { ...food, portion: i, unit, grams, n: toN(food.per100, grams / 100) };
 }
@@ -87,6 +88,20 @@ export function searchFoods(q, mine = [], limit = 60) {
     const k = `${f.name}|${f.brand || ''}|${f.src === 'build' || f.src === 'label' ? f.unit : ''}`.toLowerCase();
     return !seen.has(k) && seen.add(k);
   }).slice(0, limit);
+}
+
+export const RESTAURANTS = Object.values(CHAINS).map((c) => c[0]).sort((a, b) => (b === "Dunkin'") - (a === "Dunkin'") || a.localeCompare(b));
+// A restaurant's whole menu: [[section, foods]], meals you can customize first.
+export function menuOf(brand) {
+  const out = new Map([['Build it your way', builds.filter((e) => e.food.brand === brand).map((e) => e.food)]]);
+  for (const e of chains) if (e.food.brand === brand) { const k = e.section || 'Menu'; out.set(k, [...(out.get(k) || []), e.food]); }
+  return [...out].filter(([, l]) => l.length);
+}
+// "dunkin", "DD", "mcd menu" -> that restaurant's whole menu.
+export function restaurantFor(q) {
+  const w = norm(q).split(' ').filter((x) => x && !STOP.has(x) && x !== 'menu').join(' ');
+  if (!w) return null;
+  return Object.values(CHAINS).find(([name, aka]) => norm(name) === w || aka.split(' ').includes(w) || (w.includes(' ') && aka.includes(w)))?.[0] || null;
 }
 
 export const MEAL_IDEAS = builds.map((e) => e.food);

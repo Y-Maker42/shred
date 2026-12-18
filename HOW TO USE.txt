@@ -37,8 +37,8 @@ Food tab (like Cronometer)
   meals (breakfast, lunch, dinner, snacks), water and a 7-day average. Add food by:
     - Barcode: point the camera at it (looked up in Open Food Facts, a free food database)
     - Label: photo of the Nutrition Facts panel - numbers fill in, you check them
-    - Search: about 2,200 foods that work offline (everyday foods + 13 restaurants), plus packaged
-      products online. Nicknames and small typos work: "DD", "mcd", "cfa", "bagle".
+    - Search: about 2,500 foods that work offline (everyday foods + 13 restaurants), plus packaged
+      products online. Type a restaurant ("DD", "mcd", "cfa") to see its menu. Small typos work too.
     - Build a meal: pick the Dunkin' $6 Meal Deal, a Chipotle bowl, a McDonald's meal, a homemade
       sandwich... then tap the bagel, meat, size and so on. Tap it later to change it.
     - Quick add: just type calories/protein
@@ -55,7 +55,8 @@ During a workout
   - After an exercise, tap Too easy / Just right / Too hard - weights follow.
   - "Guided timer" on the cardio talks you through each stage with beeps.
 
-Your data stays on your phone - there is no login. Closing or updating the app keeps everything.
+Your data is saved on your phone. With a login (Me tab) a private copy is saved online too, so
+  logging in on a new phone brings everything back. Logins need LOGIN SETUP.txt done once. Closing or updating the app keeps everything.
   Me -> "Redo my setup" asks the setup questions again and keeps all your history.
   Me -> "Save a backup" before you delete the app or change phones, then "Restore a backup".
 General fitness guidance, not medical advice.

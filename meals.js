@@ -24,6 +24,12 @@ const ddCoffee = [
   pick('milk', 'Milk or cream', [NONE('Black'), ['Cream', [85, 2, 1, 9, 0, 1, 30, 4.5]], ['Whole milk', [25, 2, 2, 1.5, 0, 2, 20, 1]], ['Skim milk', [15, 2, 2, 0, 0, 2, 20, 0]], ['Oat milk', [25, 1, 5, 1, 1, 1, 25, 0]], ['Almond milk', [20, 1, 4, 0.5, 0, 3, 35, 0]]]),
   pick('sweet', 'Sugar or flavor swirl', [NONE('No sugar'), ['Sugar', [105, 0, 26, 0, 0, 26, 0, 0]], ['Caramel swirl', [165, 3, 39, 0, 0, 38, 50, 0]], ['French vanilla swirl', [165, 2, 38, 0, 0, 37, 45, 0]], ['Mocha swirl', [155, 2, 38, 0.5, 2, 34, 20, 0]], ['Butter pecan swirl', [165, 3, 38, 0, 0, 36, 195, 0]]]),
 ];
+const DD_LATTE = [
+  pick('temp', 'Hot or iced', [['Iced', Z], ['Hot', Z]]),
+  size('size', 'Size', [['Small', 0.67], ['Medium', 1], ['Large', 1.33]], 'Medium', ['milk', 'sweet']),
+  pick('milk', 'Milk', [['Whole milk latte', byId.get('dunkin/iced-latte-with-whole-milk')[4]], ['Skim milk latte', byId.get('dunkin/iced-latte-with-skim-milk')[4]], ['Oat milk latte', byId.get('dunkin/iced-latte-with-oatmilk')[4]], ['Almond milk latte', byId.get('dunkin/iced-latte-with-almondmilk')[4]]]),
+  ddCoffee[3],
+];
 const DD_WRAP = [R('dunkin/wrap-bacon', 'Bacon, egg & cheese'), R('dunkin/wrap-sausage', 'Sausage, egg & cheese'), R('dunkin/wrap-turkey', 'Turkey sausage, egg & cheese'), R('dunkin/wrap-egg', 'Egg & cheese')];
 
 // ---------- burger / chicken chains: main + side + drink + sauce ----------
@@ -65,6 +71,7 @@ export const BUILDS = [
   { id: 'dd-sandwich', chain: 'dunkin', name: 'Breakfast Sandwich', aka: 'bagel egg cheese bacon croissant', slots: ddSandwich('Plain bagel') },
   { id: 'dd-bagel', chain: 'dunkin', name: 'Bagel with Spread', aka: 'cream cheese', slots: [pick('bread', 'Bagel', DD_BREAD.slice(0, 6)), pick('spread', 'Spread', [R('dunkin/cc-plain', 'Plain cream cheese'), R('dunkin/cc-veggie', 'Veggie cream cheese'), R('dunkin/cc-strawberry', 'Strawberry cream cheese'), BUTTER, NONE('Nothing')])] },
   { id: 'dd-coffee', chain: 'dunkin', name: 'Coffee, your way', aka: 'iced hot cream sugar', slots: ddCoffee },
+  { id: 'dd-latte', chain: 'dunkin', name: 'Latte, your way', aka: 'iced hot espresso milk swirl', slots: DD_LATTE },
   { id: 'mcd', chain: 'mcdonalds', name: 'Meal', aka: 'combo burger nuggets', slots: combo('mcdonalds', ['big-mac', 'quarter-pounder-with-cheese', 'double-quarter-pounder-with-cheese', 'mcdouble', 'cheeseburger', 'double-cheeseburger', 'mcchicken', 'crispy-chicken-sandwich', 'filet-o-fish', ['chicken-mcnuggets/4-piece', '4 McNuggets'], ['chicken-mcnuggets/6-piece', '6 McNuggets'], ['chicken-mcnuggets/10-piece', '10 McNuggets'], ['chicken-mcnuggets/20-piece', '20 McNuggets']], [['french-fries/medium', 'Medium fries'], ['french-fries/small', 'Small fries'], ['french-fries/large', 'Large fries']], ['tangy-barbeque-sauce', 'creamy-ranch-sauce', 'sweet-n-sour-sauce', 'honey-mustard-sauce']) },
   { id: 'mcd-b', chain: 'mcdonalds', name: 'Breakfast Meal', aka: 'combo mcmuffin', slots: combo('mcdonalds', ['egg-mcmuffin', 'sausage-mcmuffin-with-egg', 'sausage-mcmuffin', 'bacon-egg-cheese-biscuit/regular-size', 'bacon-egg-cheese-bagel', 'sausage-mcgriddles', 'sausage-egg-cheese-mcgriddles', 'sausage-burrito', 'hotcakes'], ['hash-brown'], null, [NONE('No drink'), NONE('Black coffee / water'), R('mcdonalds/iced-coffee/regular', 'Iced coffee'), R('mcdonalds/coca-cola-classic/medium', 'Soda, medium')]) },
   { id: 'cfa', chain: 'chick-fil-a', name: 'Meal', aka: 'combo nuggets sandwich', slots: combo('chick-fil-a', ['chicken-sandwich', 'chicken-deluxe', 'spicy-chicken-sandwich', 'spicy-deluxe', 'chargrilled-chicken-sandwich', 'chargrilled-chicken-cool-wrap', ['chicken-nuggets/8-piece', '8 Nuggets'], ['chicken-nuggets/12-piece', '12 Nuggets'], ['grilled-chicken-nuggets/8-piece', '8 Grilled Nuggets'], ['grilled-chicken-nuggets/12-piece', '12 Grilled Nuggets'], ['chick-n-strips/3-piece', '3 Strips']], [['waffle-fries-small/medium', 'Medium fries'], ['waffle-fries-small/small', 'Small fries'], ['waffle-fries-small/large', 'Large fries'], ['mac-cheese/medium', 'Mac & cheese'], ['fruit-cup/medium', 'Fruit cup'], ['kale-crunch-side', 'Kale crunch']], ['chick-fil-a-sauce', 'polynesian-sauce', 'barbecue-sauce'], [...SODA, R('chick-fil-a/lemonade-small/medium', 'Lemonade, medium')]) },
@@ -118,7 +125,7 @@ export function buildFood(b, sel) {
     for (const o of s.opts) {
       if (!(s.many ? sel[s.k].includes(o[0]) : sel[s.k] === o[0])) continue;
       o[1].forEach((v, i) => { n[i] += v * (scale[s.k] || 1); });
-      if (o[1] !== Z || o[0] === 'Bowl') parts.push(o[0]);
+      if (o[1] !== Z || ['Bowl', 'Iced', 'Hot'].includes(o[0])) parts.push(o[0]);
     }
   }
   return { name: b.name, brand: b.chain ? CHAINS[b.chain][0] : '', unit: parts.join(', ') || 'Nothing picked', grams: null, n: Object.fromEntries(NKEYS.map((k, i) => [k, Math.round(n[i] * 10) / 10])), src: 'build', build: { id: b.id, sel } };

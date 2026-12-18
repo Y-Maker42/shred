@@ -1,0 +1,36 @@
+TURN ON LOGINS (one time, free, no card)
+========================================
+Logins run on Firebase, a free Google service. You do this once. People using the app never see it.
+
+1. Go to https://console.firebase.google.com and sign in with your Google account.
+   Click "Create a project", name it shred. Turn Google Analytics OFF. Stay on the free "Spark" plan.
+
+2. Open "Authentication" and click "Get started".
+   On the sign-in method list choose "Email/Password", switch on the first toggle, Save.
+
+3. Open "Realtime Database" and click "Create database".
+   Keep the location it suggests, choose LOCKED MODE (not test mode), and finish.
+
+4. Still in Realtime Database, open the "Rules" tab, delete what is there, paste this, click Publish:
+
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    }
+  }
+}
+
+   This is what keeps it private: each login can only open its own data.
+
+5. Click the gear > Project settings. Under "Your apps" click the web icon (</>), name it shred,
+   and click Register. It shows a block of code. Copy the two lines that start with
+       apiKey: "..."
+       databaseURL: "..."
+   If databaseURL is missing, it is the https:// link at the top of the Realtime Database "Data" tab.
+
+6. Send those two lines to Claude (they are not secret, every Firebase website shows them),
+   or paste them into login-config.js yourself.

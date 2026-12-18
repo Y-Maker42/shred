@@ -1,7 +1,8 @@
 // Shred - screens, workout tracking, timers. Data lives on the phone (localStorage).
 import { EX, GOALS, GYMS, cardioKcal, everydayKcal, exDef, goalOf, LIFTS, PHASES, SCHEDULES, WEEKS, buildSession, epley, gymOf, liftName, liftRatio, liftType, loggedKcal, nutrition, platesPerSide, roundW, sessionKcal, sessionsPerCycle, starterMax, toKg } from './program.js';
 import { MEALS, NKEYS, STAPLES, foodTargets, getDetector, lookupBarcode, parseLabel, readLabelText, searchOFF } from './food.js';
-import { MEAL_IDEAS, atPortion, loadUsda, searchFoods } from './foods-db.js';
+import { account, deleteAccount, forget, getOnline, logIn, loginOn, onlineAt, putOnline, resetPassword, setSync, signUp, signedIn } from './cloud.js';
+import { MEAL_IDEAS, RESTAURANTS, atPortion, loadUsda, menuOf, restaurantFor, searchFoods } from './foods-db.js';
 import { buildById, buildFood, fillSel } from './meals.js';
 
 const KEY = 'shred-v1';
@@ -31,7 +32,118 @@ function migrate(st) {
   for (const l of st.log) if (l.kcal == null && st.profile) l.kcal = loggedKcal(l, toKg(st.profile.weight, st.units));
   return st;
 }
-function save() { const v = JSON.stringify(S); localStorage.setItem(KEY, v); idbPut(v); }
+function store() { const v = JSON.stringify(S); localStorage.setItem(KEY, v); idbPut(v); }
+function save() { S.savedAt = Date.now(); store(); if (loginOn && account()) { setSync({ dirty: true }); syncSoon(); } }
+
+// ---------- keeping the online copy in step (only when logged in) ----------
+let syncTimer = null, syncing = false, changes = 0;
+function syncSoon(ms = 2500) { changes++; clearTimeout(syncTimer); syncTimer = setTimeout(sync, ms); }
+// Do not swap data under someone who is typing, in a workout or has a sheet open.
+const occupied = () => !!(ob || seg || !$('#modal').hidden || document.activeElement?.matches('input, select, textarea'));
+async function sync(force) {
+  clearTimeout(syncTimer);
+  if (!signedIn() || (syncing && !force)) { if (syncing) syncTimer = setTimeout(sync, 2000); return false; }
+  syncing = true;
+  const me = account().uid;
+  try {
+    const at = await onlineAt();
+    // "trying" is a version we sent but never heard back about - if it is there, it arrived.
+    if (at && at !== account().at && at !== account().trying) {
+      if (!force && occupied()) { syncTimer = setTimeout(sync, 5000); return false; }
+      const seen = changes;
+      const online = await getOnline();
+      const st = migrate(JSON.parse(online.data));
+      if (!st?.ready || !st.maxes) throw new Error('unreadable online copy');
+      if (account()?.uid !== me) return false;
+      if (S?.ready && (account().dirty || changes !== seen)) { S = combine(S, st); setSync({ at: online.at, dirty: true }); } else { S = st; setSync({ at: online.at, dirty: false }); }
+      store(); render();
+    } else if (at) setSync({ at });
+    if (S?.ready && (account().dirty || !at)) {
+      const seen = changes, stamp = Date.now();
+      setSync({ trying: stamp });
+      await putOnline(stamp, JSON.stringify(S));
+      if (account()?.uid !== me) return false;
+      setSync({ at: stamp, trying: null, dirty: changes !== seen, ok: stamp });
+      if (changes !== seen) syncTimer = setTimeout(sync, 2500);
+    } else setSync({ ok: Date.now() });
+    return true;
+  } catch { return false; /* no signal: stays marked as not sent, and goes out next time */ } finally {
+    syncing = false;
+    const el = $('#syncLine'); if (el) el.textContent = syncText();
+  }
+}
+// Two phones both changed things while apart: keep everything from both; for settings, the latest change wins.
+function combine(x, y) {
+  const [top, old] = (x.savedAt || 0) >= (y.savedAt || 0) ? [x, y] : [y, x];
+  if (old.units !== top.units) { const cur = S; S = old; convertUnits(top.units); S = cur; }
+  const union = (p = [], q = [], key) => { const have = new Set(p.map(key)); return [...p, ...q.filter((e) => !have.has(key(e)))]; };
+  const out = { ...old, ...top, habits: { ...old.habits, ...top.habits }, water: { ...old.water, ...top.water }, food: { ...old.food, ...top.food } };
+  for (const d of Object.keys(out.food)) out.food[d] = union(top.food?.[d], old.food?.[d], JSON.stringify);
+  out.log = union(top.log, old.log, (l) => `${l.date}|${l.cycle}|${l.week}|${l.title}`).sort((p, q) => q.date.localeCompare(p.date));
+  out.weights = union(top.weights, old.weights, (w) => w.date);
+  out.maxHistory = union(top.maxHistory, old.maxHistory, (m) => `${m.date}|${m.cycle}|${m.squat}|${m.bench}|${m.deadlift}|${m.ohp}`).sort((p, q) => p.date.localeCompare(q.date));
+  out.myFoods = union(top.myFoods, old.myFoods, (f) => `${f.name}|${f.brand}|${f.unit}`).slice(0, 80);
+  return out;
+}
+function syncText() {
+  const c = account();
+  if (!c) return '';
+  if (c.out) return 'Logged out - log in again to keep saving online.';
+  if (c.dirty || !c.ok) return 'Waiting to save online - this happens by itself when you have signal.';
+  return `Saved online ${new Date(c.ok).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`;
+}
+function eraseHere() { stopTimers(); clearTimeout(syncTimer); localStorage.removeItem(KEY); idbPut(null); S = null; ob = null; tab = 'today'; }
+
+// ---------- login sheet ----------
+let L = null; // { mode: 'new' | 'in' | 'reset' | 'delete', email, busy, msg }
+function openLogin(mode, email = account()?.email || '') { L = { mode, email }; drawLogin(); }
+function drawLogin() {
+  const T = {
+    new: ['Create your login', S?.ready ? 'Everything already in the app gets saved to it, so you never lose your stuff.' : 'Your plan, food and workouts get saved to it.', 'Create login'],
+    in: ['Log in', 'Brings your plan, food and workouts to this phone.', 'Log in'],
+    reset: ['Forgot password', 'We email you a link to pick a new one. Check spam if it does not show up.', 'Email me a link'],
+    delete: ['Delete my login', 'This deletes your login and the online copy for good. What is on this phone stays.', 'Delete it'],
+  }[L.mode];
+  modal(`<form id="loginForm"><h2>${T[0]}</h2><p class="muted">${T[1]}</p>
+    <label class="field">Email<input id="lEmail" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(L.email)}" ${L.mode === 'delete' ? 'readonly' : ''}></label>
+    ${L.mode === 'reset' ? '' : `<label class="field">Password<input id="lPass" type="password" autocomplete="${L.mode === 'new' ? 'new-password' : 'current-password'}" placeholder="${L.mode === 'new' ? '8 or more characters' : ''}"></label>`}
+    <p class="hint warn" id="lMsg">${esc(L.msg || '')}</p>
+    <button class="btn ${L.mode === 'delete' ? 'ghost danger' : 'primary big'}" type="submit" ${L.busy ? 'disabled' : ''}>${L.busy ? 'One second…' : T[2]}</button>
+    ${L.mode === 'new' ? '<button class="btn ghost" type="button" data-act="login" data-m="in">I already have a login</button>' : ''}
+    ${L.mode === 'in' ? '<button class="btn ghost" type="button" data-act="login" data-m="new">Create a login</button><button class="btn link" type="button" data-act="login" data-m="reset">Forgot password?</button>' : ''}
+    <button class="btn link" type="button" data-act="login-close">${L.mode === 'new' ? 'Not now' : 'Cancel'}</button></form>`);
+}
+async function submitLogin() {
+  if (L.busy) return;
+  const mode = L.mode, email = $('#lEmail').value.trim(), pass = $('#lPass')?.value || '';
+  const fail = (msg) => { if (!L) return; L.email = email; L.busy = false; L.msg = msg; drawLogin(); };
+  if (!/^\S+@\S+\.\S+$/.test(email)) return fail('Enter your email.');
+  if (mode !== 'reset' && !pass) return fail('Enter your password.');
+  if (mode === 'new' && pass.length < 8) return fail('Use 8 or more characters.');
+  Object.assign(L, { email, busy: true, msg: '' }); drawLogin();
+  try {
+    if (mode === 'reset') { await resetPassword(email); L = null; closeModal(); return toast('If that email has a login, a link is on its way'); }
+    if (mode === 'delete') { await deleteAccount(pass); L = null; closeModal(); render(); return toast('Login deleted'); }
+    const same = await (mode === 'new' ? signUp : logIn)(email, pass);
+    // Someone already used this phone without this login: ask before mixing the two.
+    if (!same && S?.ready) {
+      const at = await onlineAt();
+      if (at && !confirm('This phone already has Shred data on it. OK = add it to your login. Cancel = use only what is in your login (this phone\'s data is replaced).')) setSync({ dirty: false });
+    }
+    ob = null;
+    const ok = await sync(true);
+    L = null; closeModal(); render(true);
+    if (!ok) { syncSoon(8000); return toast('Logged in. Saving will finish when the connection is better'); }
+    toast(mode === 'new' ? (S?.ready ? 'Login created - your stuff is saved' : 'Login created - now set up your plan') : S?.ready ? `Welcome back${S.profile.name ? ', ' + S.profile.name : ''}` : 'Logged in - now set up your plan');
+  } catch (e) { fail(e.message.startsWith('online copy') ? 'Logged in, but the online copy could not be reached. Try again.' : e.message); }
+}
+function loginCard() {
+  if (!loginOn) return '';
+  const c = account();
+  if (!c) return `<h3>Login</h3><div class="card"><p class="small"><b>Save your stuff to a login</b> so a new phone, or deleting the app, never loses it.</p><button class="btn primary" data-act="login" data-m="new">Create a login</button><button class="btn ghost" data-act="login" data-m="in">Log in</button></div>`;
+  return `<h3>Login</h3><div class="card"><p class="small"><b>${esc(c.email)}</b><br><span class="muted" id="syncLine">${syncText()}</span></p>${c.out ? '<button class="btn primary" data-act="login" data-m="in">Log in again</button>' : ''}<button class="btn ghost" data-act="logout">Log out</button><button class="btn link danger" data-act="login" data-m="delete">Delete my login</button></div>`;
+}
+
 
 // A second copy in IndexedDB: if the browser ever clears localStorage, your data comes back on the next open.
 const idb = () => new Promise((res, rej) => { const r = indexedDB.open('shred', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -162,7 +274,7 @@ function renderOnboarding() {
   if (ob.step === 0) {
     body = `<div class="ob-hero"><img src="icons/icon.svg" alt="" width="84" height="84"><h1>${ob.redo ? 'Redo your setup' : 'Shred'}</h1>
       <p>${ob.redo ? 'Same questions as before, already filled in with what you saved. Change what you want and tap Next through the rest.' : 'Your all-in-one plan to get in shape: workouts built from your maxes, cardio, food tracking and body stats - whether you want to lose fat or build muscle.'}</p></div>
-      ${ob.redo ? `<div class="card info"><b>Nothing gets erased</b><p class="small">${savedSummary()} all stay.</p></div>` : `<label class="btn ghost file">I already have a backup - bring my stuff back<input type="file" accept="application/json,.json" id="importFile" hidden></label>`}
+      ${ob.redo ? `<div class="card info"><b>Nothing gets erased</b><p class="small">${savedSummary()} all stay.</p></div>` : `${loginOn && !signedIn() ? '<button class="btn primary" data-act="login" data-m="in">Log in - bring my stuff back</button>' : ''}<label class="btn ghost file">I already have a backup - bring my stuff back<input type="file" accept="application/json,.json" id="importFile" hidden></label>`}
       ${!ob.redo && isIOS && !isInstalled() ? '<div class="card warn-card"><b>Install it first</b><p class="small">Tap Safari\'s <b>Share</b> button, then <b>Add to Home Screen</b>, and open Shred from your home screen to set up. On iPhone, anything you enter here in Safari stays in Safari - the home screen app starts fresh.</p></div>' : ''}
       ${!isIOS && !isInstalled() && installEvt ? '<button class="btn ghost" data-act="install">Install Shred on this phone</button>' : ''}
       <label class="field">What should we call you? <small>(optional)</small><input data-ob="name" value="${esc(ob.name)}" placeholder="Your first name" autocomplete="given-name"></label>
@@ -170,7 +282,7 @@ function renderOnboarding() {
         <li>Tell us your maxes once - every weight is worked out for you.</li>
         <li>Every workout: 10-min treadmill warm-up → weights → abs → cardio finisher.</li>
         <li>A 12-week plan that gets heavier as you get stronger, with daily calorie and protein targets.</li></ul></div>
-      <p class="hint">You only set up once - everything you enter is saved on this phone and stays private to you.</p>`}`;
+      <p class="hint">You only set up once - everything you enter is saved and stays private to you.</p>`}`;
   } else if (ob.step === 1) {
     body = `<h2>What's your goal?</h2><p class="muted">Your calories, protein, weights, sets, rest times and cardio are all set from this. You can change it any time.</p>
       ${Object.entries(GOALS).map(([k, g]) => `<button class="choice goal ${ob.aim === k ? 'on' : ''}" data-act="ob-set" data-f="aim" data-v="${k}">${goalIcon(k)}<div><b>${g.name}</b><small>${g.desc}</small></div></button>`).join('')}`;
@@ -784,7 +896,7 @@ function renderSheet() {
   let html = '';
   if (A.view === 'search') {
     const mine = S.myFoods || [];
-    ui.list = A.q ? searchFoods(A.q, mine) : [...mine.slice(0, 15), ...STAPLES];
+    ui.list = A.q ? findFoods(A.q) : [...mine.slice(0, 15), ...STAPLES];
     html = `${head('Add food')}${mealChips(A.meal)}
       <input id="foodQ" type="search" placeholder="Search - e.g. DD $6 meal deal, eggs" value="${esc(A.q || '')}" autocomplete="off">
       <div class="add-row small"><button data-act="food-go" data-view="scan">${ICON.barcode}<span>Barcode</span></button><button data-act="food-go" data-view="label">${ICON.camera}<span>Label</span></button><button data-act="food-go" data-view="quick">${ICON.bolt}<span>Quick add</span></button></div>
@@ -824,7 +936,7 @@ function renderSheet() {
     const grams = A.qtyMode === 'g';
     html = `${head(A.edit != null ? 'Edit entry' : 'Add food')}
       <h2 class="food-title">${esc(fd.name)}</h2><p class="muted small">${fd.brand ? esc(fd.brand) + ' · ' : ''}${esc(fd.unit)}${fd.grams && fd.unit !== fd.grams + ' g' ? ` (${fd.grams} g)` : ''}</p>
-      ${fd.portions?.length > 1 ? `<label class="field">Serving size</label><div class="picks">${fd.portions.map(([u], i) => `<button class="${fd.portion === i ? 'on' : ''}" data-act="portion" data-i="${i}">${esc(u)}</button>`).join('')}</div>` : ''}
+      ${(fd.sizes || fd.portions)?.length > 1 ? `<label class="field">${fd.sizes ? 'Size' : 'Serving size'}</label><div class="picks">${(fd.sizes || fd.portions).map(([u], i) => `<button class="${fd.portion === i ? 'on' : ''}" data-act="portion" data-i="${i}">${esc(u)}</button>`).join('')}</div>` : ''}
       <div class="qty"><button class="btn ghost" data-act="qty" data-n="-1">−</button>
         <div class="suffix"><input id="qtyIn" type="number" inputmode="decimal" value="${grams ? Math.round(A.qty * fd.grams) : r1(A.qty)}"><span>${grams ? 'g' : 'servings'}</span></div>
         <button class="btn ghost" data-act="qty" data-n="1">+</button></div>
@@ -840,6 +952,17 @@ function renderSheet() {
   if (A.view === 'search' && A.focus) { const q = $('#foodQ'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); A.focus = false; }
 }
 
+// A restaurant's name lists its whole menu; anything else is a search.
+let menu = null;
+function findFoods(q) {
+  const brand = restaurantFor(q);
+  menu = brand ? menuOf(brand) : null;
+  return menu ? menu.flatMap(([, l]) => l) : searchFoods(q, S.myFoods || []);
+}
+function menuHtml() {
+  let i = 0;
+  return menu.map(([title, l], k) => { const html = `<details class="menu-sec" ${k === 0 || menu.length < 3 ? 'open' : ''}><summary>${esc(title)} <small>${l.length}</small></summary>${foodListHtml(l, i)}</details>`; i += l.length; return html; }).join('');
+}
 function foodResults() {
   const A = ui.add;
   const local = ui.list || [];
@@ -847,10 +970,12 @@ function foodResults() {
   let html = '';
   if (!A.q) {
     const mine = (S.myFoods || []).length ? Math.min(15, S.myFoods.length) : 0;
+    html += `<h4>Restaurant menus</h4><div class="chips ideas">${RESTAURANTS.map((r) => `<button data-act="menu" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>`;
     html += `<h4>Build a meal</h4><div class="chips ideas">${MEAL_IDEAS.map((f, i) => `<button data-act="idea" data-i="${i}">${f.brand ? `<b>${esc(f.brand)}</b> ` : ''}${esc(f.name)}</button>`).join('')}</div>`;
     if (mine) html += `<h4>Recent & my foods</h4>${foodListHtml(local.slice(0, mine))}`;
     html += `<h4>Common foods</h4>${foodListHtml(local.slice(mine), mine)}`;
   } else {
+    if (menu) return menuHtml();
     if (local.length) html += foodListHtml(local);
     html += `<h4>${A.searching ? 'Searching products…' : online.length ? 'Products' : A.searched ? 'No products found - try fewer words, or scan it' : ''}</h4>`;
     html += foodListHtml(online, local.length);
@@ -870,7 +995,7 @@ const QUICK = () => ({ view: 'form', formTitle: 'Quick add', name: 'Quick add', 
 function openFood(view, meal) {
   ui.add = { view, meal: meal || guessMeal(), q: '', focus: view === 'search', ...(view === 'quick' ? QUICK() : {}) };
   renderSheet();
-  loadUsda().then(() => { if (ui.add?.view === 'search' && ui.add.q && $('#foodResults')) { ui.list = searchFoods(ui.add.q, S.myFoods || []); $('#foodResults').innerHTML = foodResults(); } });
+  loadUsda().then(() => { if (ui.add?.view === 'search' && ui.add.q && $('#foodResults')) { ui.list = findFoods(ui.add.q); $('#foodResults').innerHTML = foodResults(); } });
 }
 function goFood(view) {
   const A = ui.add;
@@ -892,10 +1017,10 @@ function runSearch() {
   const A = ui.add;
   clearTimeout(searchTimer);
   A.online = []; A.searched = false;
-  ui.list = searchFoods(A.q, S.myFoods || []);
+  ui.list = findFoods(A.q);
   $('#foodResults').innerHTML = foodResults();
   // Asked for a restaurant meal we have: no need to look through packaged products too.
-  if (A.q.trim().length < 3 || (ui.list[0]?.build && ui.list[0].brand)) return;
+  if (A.q.trim().length < 3 || menu || (ui.list[0]?.build && ui.list[0].brand)) return;
   searchTimer = setTimeout(async () => {
     if (ui.add !== A || A.view !== 'search') return; // closed or moved on while typing
     searchCtl?.abort(); searchCtl = new AbortController();
@@ -967,6 +1092,7 @@ function viewMe() {
   const ftin = Math.round(p.heightCm / 2.54);
   return `
     <div class="page-head"><small>Settings & nutrition</small><h1>${esc(p.name || 'Me')}</h1></div>
+    ${loginCard()}
     <h3>Goal</h3>
     <div class="goal-grid">${Object.entries(GOALS).map(([k, g]) => `<button class="${goalKey(p) === k ? 'on' : ''}" data-act="set-goal" data-v="${k}">${goalIcon(k)}<b>${g.name}</b></button>`).join('')}</div>
     <p class="hint">${goalOf(p).desc}</p>
@@ -1001,13 +1127,13 @@ function viewMe() {
       <p class="small">Saved on this phone: <b>${savedSummary()}</b>. It stays when you close or update the app.</p>
       <button class="btn primary" data-act="redo">Redo my setup (keeps everything)</button>
       <button class="btn ghost" data-act="export">Save a backup</button>
-      <p class="hint">${S.backupAt ? `Last backup: ${fmtDate(S.backupAt)}. ` : 'No backup yet. '}New phone, or deleting the app? Save a backup to Files or send it to yourself first, then tap "Restore" in the new one.</p>
+      <p class="hint">${S.backupAt ? `Last backup: ${fmtDate(S.backupAt)}. ` : 'No backup yet. '}${signedIn() ? 'Your login already keeps a copy - this is an extra one.' : 'New phone, or deleting the app? Save a backup to Files or send it to yourself first, then tap "Restore" in the new one.'}</p>
       <label class="btn ghost file">Restore a backup<input type="file" accept="application/json,.json" id="importFile" hidden></label>
       ${installHtml()}
       <button class="btn ghost" data-act="restart">Restart plan from week 1</button>
       <button class="btn ghost danger" data-act="wipe">Erase everything</button>
     </div>
-    <p class="hint">Your data stays on this phone - nothing is uploaded. Shred gives general fitness guidance, not medical advice. Stop any exercise that causes sharp pain.</p>`;
+    <p class="hint">${signedIn() ? 'Your data is on this phone and in your private login.' : 'Your data stays on this phone - nothing is uploaded.'} Shred gives general fitness guidance, not medical advice. Stop any exercise that causes sharp pain.</p>`;
 }
 
 let installEvt = null;
@@ -1170,6 +1296,14 @@ const actions = {
   'ob-finish': () => {
     if (ob.redo) { finishRedo(); ob = null; save(); tab = 'today'; render(true); return toast('Setup saved - all your history is still here'); }
     S = draftState(); ob = null; save(); navigator.storage?.persist?.().catch(() => {}); tab = 'today'; render(true); toast('Your plan is set. Let\'s go!');
+    if (loginOn && !account()) openLogin('new');
+  },
+  login: (b) => openLogin(b.dataset.m, $('#lEmail')?.value ?? undefined),
+  'login-close': () => { L = null; closeModal(); },
+  logout: async () => {
+    if (busy() || !confirm('Log out? Your stuff leaves this phone and comes back when you log in.')) return;
+    if (account().dirty || !account().ok) { toast('Saving first…'); if (!(await sync(true)) || account().dirty) { if (!confirm('Some changes could not be saved online. Log out anyway and lose them?')) return; } }
+    forget(); eraseHere(); render(true); toast('Logged out');
   },
 
   tab: (b) => { tab = b.dataset.tab; render(true); },
@@ -1246,6 +1380,7 @@ const actions = {
     $('#qtyIn').value = A.qtyMode === 'g' ? Math.round(A.qty * A.food.grams) : r1(A.qty);
     $('#foodPreview').innerHTML = previewHtml();
   },
+  menu: (b) => { ui.add.q = b.dataset.r; ui.add.focus = false; renderSheet(); },
   idea: (b) => pickFood(MEAL_IDEAS[Number(b.dataset.i)]),
   'build-pick': (btn) => {
     const A = ui.add, { id, sel } = A.food.build, b = buildById(id);
@@ -1353,13 +1488,13 @@ const actions = {
     done(); toast('Backup saved to your downloads');
   },
   restart: () => { if (confirm('Go back to week 1? Your history and maxes are kept.')) { S.idx = 0; S.active = null; stopTimers(); save(); tab = 'today'; render(true); } },
-  wipe: () => { if (confirm('Erase ALL your data on this device - workouts, food, weights, everything? This cannot be undone. (To just change your answers, use "Redo my setup" instead.)')) { stopTimers(); localStorage.removeItem(KEY); idbPut(null); S = null; ob = null; render(true); } },
+  wipe: () => { if (confirm((account() ? 'Erase everything on this phone and log out? The copy in your login stays - use "Delete my login" for that.' : 'Erase ALL your data on this device - workouts, food, weights, everything? This cannot be undone.') + ' (To just change your answers, use "Redo my setup" instead.)')) { forget(); eraseHere(); render(true); } },
 };
 
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (b) { actions[b.dataset.act]?.(b, e); return; }
-  if (e.target.id === 'modal') { if (ui.add) closeSheet(); else closeModal(); }
+  if (e.target.id === 'modal') { if (L) return; if (ui.add) closeSheet(); else closeModal(); }
 });
 
 document.addEventListener('input', (e) => {
@@ -1418,17 +1553,26 @@ document.addEventListener('change', async (e) => {
   } catch { toast('That file is not a Shred backup'); }
 });
 
+document.addEventListener('submit', (e) => { if (e.target.id === 'loginForm') { e.preventDefault(); submitLogin(); } });
+addEventListener('online', () => sync());
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'quickWeight') actions['quick-weigh']();
   if (e.key === 'Enter' && e.target.id === 'calIn') actions['cal-save']();
 });
 
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && seg) keepAwake(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && seg) keepAwake();
+  if (document.visibilityState === 'visible' || account()?.dirty) sync(); // catch up when opened, send changes when leaving
+});
 
 (async () => {
   // localStorage cleared by the browser? Bring back the IndexedDB copy.
   if (!S) { try { const v = await idbGet(); if (v) { S = migrate(JSON.parse(v)); localStorage.setItem(KEY, v); } } catch { /* none */ } }
   if (S?.ready) navigator.storage?.persist?.().catch(() => {});
   render(true);
+  sync();
+  // First open after the update: offer a login once.
+  if (loginOn && S?.ready && !S.active && !account() && !localStorage.getItem('shred-login-asked')) { localStorage.setItem('shred-login-asked', '1'); openLogin('new'); }
 })();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

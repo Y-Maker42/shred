@@ -429,3 +429,7 @@ input, select, textarea { font-size: 16px !important; }
 .build-foot { position: sticky; bottom: calc(-18px - var(--safe-b)); background: var(--card); padding: 4px 0 calc(var(--safe-b) + 12px); margin-top: 10px; border-top: 1px solid var(--line); }
 .build-foot .preview-n { margin-top: 8px; }
 .build-foot .preview-n div { padding: 7px 2px; }
+
+.menu-sec { border-top: 1px solid var(--line); padding: 4px 0 8px; }
+.menu-sec summary { padding: 12px 2px; font-weight: 700; cursor: pointer; }
+.menu-sec summary small { color: var(--muted); font-weight: 600; }
