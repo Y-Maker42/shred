@@ -258,9 +258,9 @@ function warmupCardio(W) {
     title: '10-min treadmill warm-up',
     desc: 'Gets your heart rate up, warms your joints and adds ~100 calories to every session.',
     segments: [
-      { label: 'Easy walk', detail: '3.0 mph · 1% incline', sec: 120 },
-      { label: 'Brisk walk', detail: '3.5 mph · 4% incline', sec: 240 },
-      { label: W.block === 2 ? 'Jog or hill walk' : 'Hill walk', detail: `${hill} · 6-8% incline`, sec: 240 },
+      { label: 'Easy walk', detail: '3.0 mph · 1% incline', sec: 120, met: 3.7 },
+      { label: 'Brisk walk', detail: '3.5 mph · 4% incline', sec: 240, met: 5.6 },
+      { label: W.block === 2 ? 'Jog or hill walk' : 'Hill walk', detail: `${hill} · 6-8% incline`, sec: 240, met: W.block === 2 ? 8.5 : 6.7 },
     ],
   };
 }
@@ -268,17 +268,17 @@ function warmupCardio(W) {
 function incline(min, note) {
   return {
     title: `${min}-min incline walk`, desc: note || 'Treadmill at 10-12% incline, about 3.0 mph. Do not hold the rails - if you need to, lower the incline. Steady fat-burning cardio that will not wreck your legs.',
-    segments: [{ label: 'Incline walk', detail: '10-12% incline · ~3.0 mph · hands off the rails', sec: min * 60 }],
+    segments: [{ label: 'Incline walk', detail: '10-12% incline · ~3.0 mph · hands off the rails', sec: min * 60, met: INCLINE_MET }],
   };
 }
 
 function intervals(rounds) {
   const segs = [];
   for (let i = 1; i <= rounds; i++) {
-    segs.push({ label: `Fast ${i}/${rounds}`, detail: 'Run hard - effort 8 out of 10 (or a steep fast walk)', sec: 30, hard: true });
-    segs.push({ label: 'Recover', detail: 'Walk 3.0 mph', sec: 60 });
+    segs.push({ label: `Fast ${i}/${rounds}`, detail: 'Run hard - effort 8 out of 10 (or a steep fast walk)', sec: 30, met: 10, hard: true });
+    segs.push({ label: 'Recover', detail: 'Walk 3.0 mph', sec: 60, met: 4 });
   }
-  segs.push({ label: 'Cool down', detail: 'Easy walk', sec: 120 });
+  segs.push({ label: 'Cool down', detail: 'Easy walk', sec: 120, met: 3 });
   return {
     title: `Intervals: ${rounds} x 30 sec fast / 60 sec easy`,
     desc: 'Short bursts burn a lot of calories in little time. On a treadmill, straddle the belt while it speeds up, or use a bike / rower.',
@@ -305,17 +305,52 @@ function finisher(W, kind, dayIdx, G) {
   return upper ? intervals(up) : incline(low);
 }
 
+// ---- calories burned ----
+// MET = how many times harder than resting. Resting (1 MET) is taken off, because the everyday burn already includes it.
+const INCLINE_MET = 7.5, LIFT_MET = 4.5;
+export const toKg = (w, units) => (units === 'kg' ? w : w / 2.2046);
+const metKcal = (met, sec, kg) => (met - 1) * kg * (sec / 3600);
+export const cardioKcal = (def, kg) => def.segments.reduce((a, x) => a + metKcal(x.met, x.sec, kg), 0);
+
+// Whole workout, or only what was ticked when `active` (the workout in progress) is given.
+export function sessionKcal(s, kg, active = null) {
+  const sets = (o) => (active ? active.ex[o.id]?.sets.filter((x) => x.done).length || 0 : o.sets.length);
+  let sec = 0;
+  for (const o of s.lifts) { const n = sets(o); if (n) sec += n * (o.rest + 40) + (o.warmup ? 180 : 0); }
+  for (const o of s.core) sec += sets(o) * 50;
+  let k = metKcal(LIFT_MET, sec, kg);
+  if (!active || active.warm) k += cardioKcal(s.warmup, kg);
+  if (!active || active.fin) k += cardioKcal(s.finisher, kg);
+  return Math.round(k);
+}
+
+// Workouts logged before the app tracked calories: worked out from what was saved.
+export function loggedKcal(entry, kg) {
+  const sets = (entry.ex || []).reduce((a, e) => a + e.sets.length, 0);
+  let k = metKcal(LIFT_MET, sets * 110, kg);
+  if (entry.warm) k += cardioKcal(warmupCardio({ block: 0 }), kg);
+  const walk = /^(\d+)-min/.exec(entry.finTitle || ''), runs = /^Intervals: (\d+)/.exec(entry.finTitle || '');
+  if (entry.fin && walk) k += cardioKcal(incline(+walk[1]), kg);
+  if (entry.fin && runs) k += cardioKcal(intervals(+runs[1]), kg);
+  return Math.round(k);
+}
+
+// Resting calories per day (Mifflin-St Jeor).
+const restingKcal = (p, units) => 10 * toKg(p.weight, units) + 6.25 * p.heightCm - 5 * p.age + (p.sex === 'female' ? -161 : 5);
+// A normal day WITHOUT the gym. Workouts are added on top, so they are never counted twice.
+export const everydayKcal = (p, units) => Math.round((restingKcal(p, units) * 1.35) / 10) * 10;
+
 // ---- nutrition (Mifflin-St Jeor) ----
 export function nutrition(p, units, dpw) {
   const G = goalOf(p);
   const lb = units === 'kg' ? p.weight * 2.2046 : p.weight;
   const goalLb = (units === 'kg' ? p.goal * 2.2046 : p.goal) || lb;
   const kg = lb / 2.2046;
-  const bmr = 10 * kg + 6.25 * p.heightCm - 5 * p.age + (p.sex === 'female' ? -161 : 5);
   const act = { 3: 1.4, 4: 1.47, 5: 1.55 }[dpw] || 1.45;
-  const tdee = bmr * act;
+  const tdee = restingKcal(p, units) * act;
   const floor = p.sex === 'female' ? 1300 : 1600;
-  const cals = Math.max(floor, Math.round((tdee * (1 + G.cal)) / 10) * 10);
+  const autoCals = Math.max(floor, Math.round((tdee * (1 + G.cal)) / 10) * 10);
+  const cals = p.calCustom > 0 ? p.calCustom : autoCals; // your own number, if you set one in Me
   // Cutting: protein from your goal weight (never below 75% of current); building: from your current weight.
   const ref = G.cal < 0 ? Math.min(lb, Math.max(goalLb, lb * 0.75)) : lb;
   const protein = Math.round(ref * G.protein);
@@ -324,5 +359,5 @@ export function nutrition(p, units, dpw) {
   const gaining = G.cal > 0;
   const rightWay = gaining ? goalLb > lb : goalLb < lb;
   const weeks = rightWay ? Math.ceil(Math.log(goalLb / lb) / Math.log(gaining ? 1 + G.rate : 1 - G.rate)) : 0;
-  return { tdee: Math.round(tdee / 10) * 10, cals, protein, fat, carbs, weeks, gaining, pct: Math.round(Math.abs(G.cal) * 100), perWeek: +((units === 'kg' ? kg : lb) * G.rate).toFixed(1) };
+  return { tdee: Math.round(tdee / 10) * 10, cals, autoCals, floor, protein, fat, carbs, weeks, gaining, pct: Math.round(Math.abs(G.cal) * 100), perWeek: +((units === 'kg' ? kg : lb) * G.rate).toFixed(1) };
 }

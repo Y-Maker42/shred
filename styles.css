@@ -410,3 +410,12 @@ input, select, textarea { font-size: 16px !important; }
 .goal-grid button.on { border-color: var(--accent); background: #1a2112; }
 .goal-grid button.on .g-ic { background: var(--gc); color: #0b0e13; }
 .tiles b svg, .log-body .cardio svg { width: 1em; height: 1em; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* burned vs eaten */
+.stats3.four { grid-template-columns: repeat(2, 1fr); }
+.bal { padding: 7px 0; }
+.bal.sum { border-top: 1px solid var(--line); font-weight: 700; }
+.bal.sum b { font-size: 18px; }
+.bal-row { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1.2fr; gap: 6px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; font-variant-numeric: tabular-nums; }
+.bal-row span:not(:first-child) { text-align: right; }
+.bal-row.head { color: var(--muted); font-size: 12px; }

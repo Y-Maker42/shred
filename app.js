@@ -1,5 +1,5 @@
 // Shred - screens, workout tracking, timers. Data lives on the phone (localStorage).
-import { EX, GOALS, GYMS, exDef, goalOf, LIFTS, PHASES, SCHEDULES, WEEKS, buildSession, epley, gymOf, liftName, liftRatio, liftType, nutrition, platesPerSide, roundW, sessionsPerCycle, starterMax } from './program.js';
+import { EX, GOALS, GYMS, cardioKcal, everydayKcal, exDef, goalOf, LIFTS, PHASES, SCHEDULES, WEEKS, buildSession, epley, gymOf, liftName, liftRatio, liftType, loggedKcal, nutrition, platesPerSide, roundW, sessionKcal, sessionsPerCycle, starterMax, toKg } from './program.js';
 import { MEALS, NKEYS, STAPLES, foodTargets, getDetector, lookupBarcode, parseLabel, readLabelText, searchLocal, searchOFF } from './food.js';
 
 const KEY = 'shred-v1';
@@ -26,6 +26,7 @@ function migrate(st) {
   st.adj ||= {}; st.estimated ||= {}; st.habits ||= {}; st.log ||= []; st.weights ||= []; st.maxHistory ||= [];
   st.cycle ||= 1; st.idx ||= 0;
   if (st.profile && !GOALS[st.profile.aim]) st.profile.aim = 'trim';
+  for (const l of st.log) if (l.kcal == null && st.profile) l.kcal = loggedKcal(l, toKg(st.profile.weight, st.units));
   return st;
 }
 function save() { const v = JSON.stringify(S); localStorage.setItem(KEY, v); idbPut(v); }
@@ -276,7 +277,7 @@ function viewToday() {
     <div class="phase-line"><span class="chip goal-chip">${goalIcon(goalKey(S.profile), 'g-mini')}${goalOf(S.profile).name}</span><span class="chip phase-${s.phase.toLowerCase()}">${s.phase}</span> Cycle ${S.cycle} · Week ${s.week} of 12</div>
     ${weekStrip()}
     <div class="card next">
-      <small class="eyebrow">${doneToday ? 'Next workout' : 'Up next'} · ~${estMinutes(s)} min</small>
+      <small class="eyebrow">${doneToday ? 'Next workout' : 'Up next'} · ~${estMinutes(s)} min · ~${kc(sessionKcal(s, myKg()))} cal</small>
       <h2>${s.title} <span class="muted">· ${s.focus}</span></h2>
       <ol class="preview">
         <li class="cardio">${s.warmup.title}</li>
@@ -311,7 +312,7 @@ function cardioCard(def, kind, done) {
     ? `<li>${def.segments.filter((x) => x.hard).length} rounds: ${def.segments[0].detail.toLowerCase()} 30 sec, then walk 60 sec</li><li>2-min cool-down walk</li>`
     : def.segments.map((x) => `<li><b>${mmss(x.sec * 1000)}</b> ${esc(x.label)} - ${esc(x.detail)}</li>`).join('');
   return `<div class="ex cardio-card ${done ? 'done' : ''}">
-    <div class="ex-head"><div><b>${esc(def.title)}</b><small>${Math.round(total / 60)} min · ${esc(def.desc)}</small></div></div>
+    <div class="ex-head"><div><b>${esc(def.title)}</b><small>${Math.round(total / 60)} min · ~${Math.round(cardioKcal(def, myKg()))} cal · ${esc(def.desc)}</small></div></div>
     <ul class="segs">${segs}</ul>
     <div class="row-gap"><button class="btn small primary" data-act="seg-start" data-k="${kind}">${ICON.play} Guided timer</button>
     <button class="btn small ${done ? 'done-btn' : 'ghost'}" data-act="cardio-done" data-k="${kind}">${done ? ICON.check + ' Done' : 'Mark done'}</button></div>
@@ -354,7 +355,7 @@ function viewWorkout() {
   const done = all.reduce((a, o) => a + (A.ex[o.id]?.sets.filter((x) => x.done).length || 0), 0) + (A.warm ? 1 : 0) + (A.fin ? 1 : 0);
   const pct = Math.round((done / (total + 2)) * 100);
   return `
-    <div class="wo-head"><div><small>Week ${s.week} · ${s.phase}</small><h1>${s.title}</h1></div><div class="elapsed" id="elapsed">${mmss(Date.now() - A.startedAt)}</div></div>
+    <div class="wo-head"><div><small>Week ${s.week} · ${s.phase} · ~${kc(sessionKcal(s, myKg(), A))} cal burned</small><h1>${s.title}</h1></div><div class="elapsed" id="elapsed">${mmss(Date.now() - A.startedAt)}</div></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
     <h3>1 · Warm up</h3>${cardioCard(s.warmup, 'warm', A.warm)}
     ${s.finisher.first ? `<h3>2 · Cardio</h3>${cardioCard(s.finisher, 'fin', A.fin)}` : ''}
@@ -387,7 +388,7 @@ function advance() {
 function finishWorkout() {
   const A = S.active;
   const s = buildSession(S, A.idx);
-  const entry = { date: localDate(), cycle: S.cycle, week: s.week, title: s.title, focus: s.focus, min: Math.round((Date.now() - A.startedAt) / 60000), warm: A.warm, fin: A.fin, finTitle: s.finisher.title, ex: [] };
+  const entry = { date: localDate(), cycle: S.cycle, week: s.week, title: s.title, focus: s.focus, min: Math.round((Date.now() - A.startedAt) / 60000), warm: A.warm, fin: A.fin, finTitle: s.finisher.title, kcal: sessionKcal(s, myKg(), A), ex: [] };
   let sets = 0, volume = 0;
   const newMax = [];
   S.adj = S.adj || {};
@@ -427,7 +428,7 @@ function finishWorkout() {
   save();
   render(true);
   modal(`<div class="done-modal"><div class="big-check">${ICON.check}</div><h2>Workout done!</h2>
-    <div class="stats3"><div><b>${entry.min}</b><small>minutes</small></div><div><b>${sets}</b><small>sets</small></div><div><b>${Math.round(volume).toLocaleString()}</b><small>${U()} lifted</small></div></div>
+    <div class="stats3 four"><div><b>~${kc(entry.kcal)}</b><small>calories burned</small></div><div><b>${entry.min}</b><small>minutes</small></div><div><b>${sets}</b><small>sets</small></div><div><b>${Math.round(volume).toLocaleString()}</b><small>${U()} lifted</small></div></div>
     ${newMax.length ? `<div class="card"><b>New maxes</b>${newMax.map((m) => `<div class="row-between"><span>${liftName(m.lift, gymOf(S))}</span><span>${m.from} → <b class="good">${m.to} ${U()}</b></span></div>`).join('')}</div>` : ''}
     ${cycleDone ? `<div class="card info"><b>Cycle ${S.cycle - 1} complete!</b><p class="small">12 weeks done. Cycle ${S.cycle} starts at week 1 with your new maxes - same structure, heavier weights. Take a photo and compare with day one.</p></div>` : ''}
     <p class="muted small">Now: eat a high-protein meal and get your steps in.</p>
@@ -577,6 +578,7 @@ function viewProgress() {
     </div>
     <h3>Bodyweight</h3>
     <div class="card">${metricChart('w')}<button class="btn ghost" data-act="tab" data-tab="body">Weight & measurements</button></div>
+    ${balanceWeek()}
     <h3>Strength (1-rep maxes)</h3>
     <div class="card">${Object.keys(LIFTS).map((l) => {
       const diff = r1((S.maxes[l] - first[l]) * liftRatio(l, gymOf(S)));
@@ -584,7 +586,7 @@ function viewProgress() {
     }).join('')}<p class="hint">Maxes update after the test week (week 12), or edit them in Me.</p></div>
     <h3>History</h3>
     ${S.log.length ? S.log.slice(0, 30).map((l, i) => `<div class="card log">
-      <button class="row-between log-head" data-act="log-open" data-i="${i}"><div><b>${esc(l.title)}</b><small>${fmtDate(l.date)} · week ${l.week} · ${l.min} min</small></div><span class="chev">${ui.logOpen === i ? '−' : '+'}</span></button>
+      <button class="row-between log-head" data-act="log-open" data-i="${i}"><div><b>${esc(l.title)}</b><small>${fmtDate(l.date)} · week ${l.week} · ${l.min} min · ~${kc(l.kcal)} cal</small></div><span class="chev">${ui.logOpen === i ? '−' : '+'}</span></button>
       ${ui.logOpen === i ? `<div class="log-body">${l.warm ? `<div class="cardio">Treadmill warm-up ${ICON.check}</div>` : ''}${l.ex.map((e) => `<div><b>${esc(e.name)}</b><small>${e.sets.map((x) => (x.w ? `${x.w}x${x.r}` : `${x.r}${e.timed ? 's' : ''}`)).join(', ')}</small></div>`).join('')}${l.fin ? `<div class="cardio">${esc(l.finTitle)} ${ICON.check}</div>` : ''}</div>` : ''}
     </div>`).join('') : '<p class="muted">Your finished workouts show up here.</p>'}`;
 }
@@ -600,6 +602,45 @@ function targets() { const n = nutrition(S.profile, U(), S.dpw); return foodTarg
 const qtyText = (e) => (e.food.grams && e.qtyMode === 'g' ? `${Math.round(e.qty * e.food.grams)} g` : `${r1(e.qty) === 1 ? '' : r1(e.qty) + ' x '}${e.food.unit}`);
 const guessMeal = () => { const h = new Date().getHours(); return h < 10.5 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snacks'; };
 const kc = (n) => Math.round(n).toLocaleString();
+
+// ----- calories in vs out -----
+const myKg = () => toKg(S.profile.weight, U());
+function balance(date) {
+  const w = [...sortedBody()].reverse().find((p) => p.w != null && p.date <= date)?.w ?? S.profile.weight; // your weight at the time
+  const base = everydayKcal({ ...S.profile, weight: w }, U());
+  const workout = S.log.filter((l) => l.date === date).reduce((a, l) => a + (l.kcal || 0), 0);
+  const list = dayFood(date), eaten = Math.round(totals(list).kcal);
+  return { date, base, workout, burn: base + workout, eaten, diff: eaten - base - workout, logged: list.length > 0 };
+}
+const diffWord = (d) => (d > 0 ? 'surplus' : 'deficit');
+const diffCls = (d) => ((d > 0) === (goalOf(S.profile).cal > 0) ? 'good' : 'bad');
+// What a daily deficit / surplus adds up to on the scale: about 7,700 kcal per kg.
+const perWeekText = (d) => `${r1((Math.abs(d) * 7) / 7700 * (U() === 'kg' ? 1 : 2.2046))} ${U()} a week`;
+
+function balanceCard(date) {
+  const b = balance(date), today = date === localDate(), goal = targets().kcal, plan = goal - b.burn;
+  const row = (l, v, cls = '') => `<div class="row-between bal ${cls}"><span>${l}</span><b>${v}</b></div>`;
+  return `<h3>Burned vs eaten</h3><div class="card">
+    ${row('Everyday burn <small class="muted">(no gym)</small>', kc(b.base))}
+    ${row('Workouts', `+ ${kc(b.workout)}`)}
+    ${row('Total burned', `~${kc(b.burn)}`, 'sum')}
+    ${row(today ? 'Eaten so far' : 'Eaten', b.logged ? `− ${kc(b.eaten)}` : 'nothing logged')}
+    ${b.logged ? row(`Estimated ${diffWord(b.diff)}${today ? ' so far' : ''}`, `<span class="${today ? '' : diffCls(b.diff)}">${kc(Math.abs(b.diff))} cal</span>`, 'sum') : ''}
+    <p class="hint">${today ? `The burn is for the whole day. If you finish the day at your ${kc(goal)} cal goal, you will be in a <b>${kc(Math.abs(plan))} cal ${diffWord(plan)}</b>.${b.workout ? '' : ' A workout gets added here when you finish it.'}` : b.logged ? 'Only as accurate as the food you logged that day.' : 'Log what you ate that day to see your deficit.'}</p>
+  </div>`;
+}
+
+function balanceWeek() {
+  const days = Array.from({ length: 7 }, (_, i) => { const x = new Date(localDate() + 'T12:00'); x.setDate(x.getDate() - 1 - i); return balance(localDate(x)); });
+  const logged = days.filter((x) => x.logged);
+  const avg = logged.length ? logged.reduce((a, x) => a + x.diff, 0) / logged.length : 0;
+  return `<h3>Burned vs eaten · last 7 days</h3><div class="card">
+    ${logged.length ? `<div class="bal-row head"><span>Day</span><span>Burned</span><span>Eaten</span><span>Difference</span></div>
+      ${days.map((x) => `<div class="bal-row"><span>${fmtDate(x.date)}</span><span>${kc(x.burn)}</span><span>${x.logged ? kc(x.eaten) : '-'}</span><span class="${x.logged ? diffCls(x.diff) : ''}">${x.logged ? (x.diff > 0 ? '+' : '−') + kc(Math.abs(x.diff)) : '-'}</span></div>`).join('')}
+      <p class="small">Average <b class="${diffCls(avg)}">${kc(Math.abs(avg))} cal ${diffWord(avg)}</b> a day over ${logged.length} logged day${logged.length > 1 ? 's' : ''}. Kept up, that is about ${perWeekText(avg)}.</p>` : '<p class="muted small">Log a full day of food and your daily deficit shows up here the next day.</p>'}
+    <p class="hint">These are estimates - real burn can be a few hundred calories off. Your weight trend is the real test.</p>
+    <button class="btn ghost" data-act="tab" data-tab="me">Adjust my calorie goal</button></div>`;
+}
 
 function ring(val, target) {
   const R = 50, C = 2 * Math.PI * R, pct = Math.min(1, val / Math.max(1, target));
@@ -646,6 +687,7 @@ function viewFood() {
         <div class="split-l"><span class="mp">Protein ${split[0][1]}%</span><span class="mc">Carbs ${split[1][1]}%</span><span class="mf">Fat ${split[2][1]}%</span></div>` : ''}
       <details class="more"><summary>Fiber, sugar & sodium</summary>${nbar('Fiber', t.fiber, T.fiber, 'g', 'mfib')}${nbar('Sugar', t.sugar, T.sugar, 'g', 'msug', true)}${nbar('Sodium', t.sodium, T.sodium, 'mg', 'msod', true)}</details>
     </div>
+    ${balanceCard(d)}
     <div class="add-row">
       <button data-act="food-open" data-view="search">${ICON.plus}<span>Add food</span></button>
       <button data-act="food-open" data-view="scan">${ICON.barcode}<span>Barcode</span></button>
@@ -667,7 +709,7 @@ function viewFood() {
       <div class="bars">${dk.map((x) => `<div><i class="${x.k > T.kcal ? 'over' : ''}" style="height:${(x.k / maxK) * 100}%"></i><small>${new Date(x.d + 'T12:00').toLocaleDateString(undefined, { weekday: 'narrow' })}</small></div>`).join('')}<span class="tline" style="bottom:calc(${(T.kcal / maxK) * 100}% * .82 + 18px)"></span></div>
       <p class="small">${logged.length ? `Average <b>${kc(logged.reduce((a, x) => a + x.k, 0) / logged.length)}</b> cal and <b>${Math.round(logged.reduce((a, x) => a + x.p, 0) / logged.length)} g</b> protein on the ${logged.length} day${logged.length > 1 ? 's' : ''} you logged. Target ${kc(T.kcal)} cal / ${T.p} g.` : 'Log a few days and your weekly average shows here.'}</p>
     </div>
-    <p class="hint">Your target already counts your workouts and daily activity - no need to "eat back" exercise calories. Barcodes and food search use Open Food Facts, a free open food database; label photos are read on your phone.</p>`;
+    <p class="hint">${S.profile.calCustom ? 'You are using your own calorie goal - change it in Me.' : 'Your automatic target already averages in your workouts - no need to "eat back" exercise calories.'} Barcodes and food search use Open Food Facts, a free open food database; label photos are read on your phone.</p>`;
 }
 
 // ----- add / edit food sheet -----
@@ -838,6 +880,16 @@ function rememberFood(food) {
 }
 
 // ================= ME =================
+const CAL_MIN = 1200, CAL_MAX = 7000;
+function calEditor(p, n) {
+  const custom = !!p.calCustom || ui.calEdit;
+  const d = n.cals - n.tdee;
+  return `<div class="segmented"><button class="${custom ? '' : 'on'}" data-act="cal-mode" data-v="auto">Automatic</button><button class="${custom ? 'on' : ''}" data-act="cal-mode" data-v="custom">Set my own</button></div>
+    ${custom ? `<div class="qty"><button class="btn ghost" data-act="cal-step" data-n="-50" aria-label="50 less">−</button><div class="suffix"><input id="calIn" type="number" inputmode="numeric" value="${n.cals}"><span>cal</span></div><button class="btn ghost" data-act="cal-step" data-n="50" aria-label="50 more">+</button></div>
+      <button class="btn primary" data-act="cal-save">Save calorie goal</button>` : ''}
+    <p class="hint">${p.calCustom ? `Your own goal. Automatic would be ${kc(n.autoCals)}.` : `Set from your ${goalOf(p).name} goal and weight.`} On average that is ${kc(Math.abs(d))} cal ${d > 0 ? 'above' : 'below'} what you burn, about ${perWeekText(d)} ${d > 0 ? 'gained' : 'lost'}.</p>
+    ${n.cals < n.floor ? `<p class="hint warn">Under ${kc(n.floor)} is very low for most people. Check with a doctor or dietitian before staying there.</p>` : ''}`;
+}
 function viewMe() {
   const p = S.profile;
   const n = nutrition(p, U(), S.dpw);
@@ -850,8 +902,9 @@ function viewMe() {
     <h3>Nutrition</h3>
     <div class="card">
       <div class="macro-big"><div><b>${n.cals.toLocaleString()}</b><small>calories</small></div><div><b>${n.protein} g</b><small>protein</small></div></div>
+      <label class="field">Daily calorie goal</label>${calEditor(p, n)}
       <div class="macros"><span>Carbs <b>${n.carbs} g</b></span><span>Fat <b>${n.fat} g</b></span><span>Burn <b>${n.tdee.toLocaleString()}</b></span></div>
-      <p class="small muted">${n.gaining ? 'Updates as you log your weight. If the weekly average has not gone up for 2 weeks, add 150 calories. Easy wins: an extra snack, milk, rice, oats, nut butter, a shake after training.' : 'Updates as you log your weight. If the weekly average has not dropped for 2 weeks, cut 100-150 calories or add 2,000 daily steps. Easy wins: lean meat, eggs, Greek yogurt, protein shakes, lots of vegetables, cut liquid calories.'}</p>
+      <p class="small muted">${p.calCustom ? '' : 'Updates as you log your weight. '}${n.gaining ? 'If the weekly average has not gone up for 2 weeks, add 150 calories. Easy wins: an extra snack, milk, rice, oats, nut butter, a shake after training.' : 'If the weekly average has not dropped for 2 weeks, cut 100-150 calories or add 2,000 daily steps. Easy wins: lean meat, eggs, Greek yogurt, protein shakes, lots of vegetables, cut liquid calories.'}</p>
     </div>
     <h3>Your maxes</h3>
     <div class="card">${Object.keys(LIFTS).map((l) => `<label class="field inline"><span>${liftName(l, gymOf(S))}${['per arm', 'plates only', 'per dumbbell'].includes(loadOf(exDef(l, gymOf(S)))) ? `<span class="load">${loadOf(exDef(l, gymOf(S)))}</span>` : ''}</span><div class="suffix"><input type="number" inputmode="decimal" data-max="${l}" value="${shownMax(l)}"><span>${U()}</span></div></label>`).join('')}
@@ -1158,11 +1211,24 @@ const actions = {
     const p = S.profile, G = GOALS[b.dataset.v];
     if (goalKey(p) === b.dataset.v || busy()) return;
     p.aim = b.dataset.v;
+    const hadCustom = !!p.calCustom;
+    delete p.calCustom; ui.calEdit = false; // a new goal brings its own calories
     // Goal weight must point the right way (up for a bulk, down for a cut).
     if ((G.cal > 0 && p.goal <= p.weight) || (G.cal < -0.15 && p.goal >= p.weight)) p.goal = Math.round(p.weight * (1 + G.goalPct));
     save(); render();
     const n = nutrition(p, U(), S.dpw);
-    toast(`${G.name}: ${n.cals.toLocaleString()} cal, ${n.protein} g protein - workouts updated`);
+    toast(`${G.name}: ${n.cals.toLocaleString()} cal, ${n.protein} g protein - workouts updated${hadCustom ? '. Your own calorie goal was turned off' : ''}`);
+  },
+  'cal-mode': (b) => {
+    ui.calEdit = b.dataset.v === 'custom';
+    if (!ui.calEdit && S.profile.calCustom) { delete S.profile.calCustom; save(); toast('Back to automatic calories'); }
+    render();
+  },
+  'cal-step': (b) => { const i = $('#calIn'); i.value = Math.min(CAL_MAX, Math.max(CAL_MIN, (num(i.value) || 0) + Number(b.dataset.n))); },
+  'cal-save': () => {
+    const v = Math.round(num($('#calIn').value));
+    if (!(v >= CAL_MIN && v <= CAL_MAX)) return toast(`Enter between ${kc(CAL_MIN)} and ${kc(CAL_MAX)} calories`);
+    S.profile.calCustom = v; ui.calEdit = false; save(); render(); toast(`Calorie goal set to ${kc(v)}`);
   },
   'set-gym': (b) => {
     if (b.dataset.v === gymOf(S) || busy()) return;
@@ -1255,13 +1321,14 @@ document.addEventListener('change', async (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'quickWeight') actions['quick-weigh']();
+  if (e.key === 'Enter' && e.target.id === 'calIn') actions['cal-save']();
 });
 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && seg) keepAwake(); });
 
 (async () => {
   // localStorage cleared by the browser? Bring back the IndexedDB copy.
-  if (!S) { try { const v = await idbGet(); if (v) { S = JSON.parse(v); localStorage.setItem(KEY, v); } } catch { /* none */ } }
+  if (!S) { try { const v = await idbGet(); if (v) { S = migrate(JSON.parse(v)); localStorage.setItem(KEY, v); } } catch { /* none */ } }
   if (S?.ready) navigator.storage?.persist?.().catch(() => {});
   render(true);
 })();

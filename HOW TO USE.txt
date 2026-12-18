@@ -54,3 +54,8 @@ During a workout
 
 Your data stays on your phone. Use Me -> "Back up my data" now and then.
 General fitness guidance, not medical advice.
+
+Calories burned
+  Every workout shows an estimate of the calories it burned. The Food tab compares your burn
+  (everyday + workouts) with what you ate, and Progress shows the last 7 days.
+  Want your own calorie goal? Me > Nutrition > Set my own. Automatic is the default.
