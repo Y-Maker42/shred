@@ -419,3 +419,13 @@ input, select, textarea { font-size: 16px !important; }
 .bal-row { display: grid; grid-template-columns: 1.1fr 1fr 1fr 1.2fr; gap: 6px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; font-variant-numeric: tabular-nums; }
 .bal-row span:not(:first-child) { text-align: right; }
 .bal-row.head { color: var(--muted); font-size: 12px; }
+
+/* meal builder */
+.picks { display: flex; flex-wrap: wrap; gap: 7px; margin: 6px 0 4px; }
+.picks button { padding: 9px 13px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--line); font-size: 14px; font-weight: 600; text-align: left; }
+.picks button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.chips.ideas button { color: inherit; padding: 9px 13px; }
+.chips.ideas b { color: var(--accent); }
+.build-foot { position: sticky; bottom: calc(-18px - var(--safe-b)); background: var(--card); padding: 4px 0 calc(var(--safe-b) + 12px); margin-top: 10px; border-top: 1px solid var(--line); }
+.build-foot .preview-n { margin-top: 8px; }
+.build-foot .preview-n div { padding: 7px 2px; }

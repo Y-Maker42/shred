@@ -1,6 +1,8 @@
 // Shred - screens, workout tracking, timers. Data lives on the phone (localStorage).
 import { EX, GOALS, GYMS, cardioKcal, everydayKcal, exDef, goalOf, LIFTS, PHASES, SCHEDULES, WEEKS, buildSession, epley, gymOf, liftName, liftRatio, liftType, loggedKcal, nutrition, platesPerSide, roundW, sessionKcal, sessionsPerCycle, starterMax, toKg } from './program.js';
-import { MEALS, NKEYS, STAPLES, foodTargets, getDetector, lookupBarcode, parseLabel, readLabelText, searchLocal, searchOFF } from './food.js';
+import { MEALS, NKEYS, STAPLES, foodTargets, getDetector, lookupBarcode, parseLabel, readLabelText, searchOFF } from './food.js';
+import { MEAL_IDEAS, atPortion, loadUsda, searchFoods } from './foods-db.js';
+import { buildById, buildFood, fillSel } from './meals.js';
 
 const KEY = 'shred-v1';
 const $ = (s, el = document) => el.querySelector(s);
@@ -86,6 +88,51 @@ function newDraft() {
   return { step: 0, units: 'lb', gym: 'pf', name: '', sex: 'male', age: '', ft: '', inch: '', cm: '', weight: '', goal: '', exp: 'some', dpw: 4, maxes: { squat: m(), bench: m(), deadlift: m(), ohp: m() } };
 }
 
+// Redo setup: the same questions, already filled in from what is saved.
+function redoDraft() {
+  const p = S.profile, b = sortedBody();
+  const last = (k) => b.filter((x) => x[k] != null).pop()?.[k] ?? '';
+  return { ...newDraft(), redo: true, keepWeek: true, units: U(), gym: gymOf(S), name: p.name || '', sex: p.sex, age: p.age, exp: p.exp || 'some', dpw: S.dpw, aim: goalKey(p), bf: last('bf'), ...redoNumbers(U(), gymOf(S)) };
+}
+// Saved weights, height and maxes in the units and gym picked on the form.
+function redoNumbers(units, gym) {
+  const p = S.profile, f = units === U() ? 1 : units === 'kg' ? 1 / 2.2046 : 2.2046;
+  const st = { ...S, units, gym, maxes: Object.fromEntries(Object.keys(LIFTS).map((l) => [l, S.maxes[l] * f])) };
+  const inches = Math.round(p.heightCm / 2.54);
+  const waist = sortedBody().filter((x) => x.waist != null).pop()?.waist;
+  const lf = units === U() ? 1 : units === 'kg' ? 2.54 : 1 / 2.54;
+  return { cm: p.heightCm, ft: Math.floor(inches / 12), inch: inches % 12, waist: waist ? r1(waist * lf) : '', weight: r1(p.weight * f), goal: r1(p.goal * f), maxes: Object.fromEntries(Object.keys(LIFTS).map((l) => [l, { mode: 'know', v: shownMax(l, st), w: '', r: '' }])) };
+}
+// New answers go on top of the saved data: food, workouts, body log, habits and records all stay.
+function finishRedo() {
+  const asShown = redoNumbers(ob.units, ob.gym);
+  const d = draftState(), old = S;
+  const sameMax = (l) => ob.maxes[l].mode === 'know' && num(ob.maxes[l].v) === asShown.maxes[l].v;
+  const gymChanged = ob.gym !== gymOf(old), aimChanged = d.profile.aim !== goalKey(old.profile);
+  convertUnits(ob.units);
+  const changed = [];
+  for (const l of Object.keys(LIFTS)) {
+    if (gymChanged) delete S.adj[l];
+    if (sameMax(l)) continue;
+    S.maxes[l] = d.maxes[l]; S.adj[l] = 1; changed.push(l);
+    if (d.estimated[l]) S.estimated[l] = true; else delete S.estimated[l];
+  }
+  if (changed.length) S.maxHistory.push({ date: localDate(), cycle: S.cycle, ...S.maxes });
+  const week = Math.floor(S.idx / S.dpw);
+  if (!ob.keepWeek) S.idx = 0; else if (d.dpw !== S.dpw) S.idx = week * d.dpw;
+  S.dpw = d.dpw; S.gym = d.gym;
+  const weight = num(ob.weight), sameWeight = weight === asShown.weight;
+  const height = obHeightCm(), oldCm = S.profile.heightCm;
+  S.profile = { ...S.profile, ...d.profile, weight: sameWeight ? S.profile.weight : weight, heightCm: Math.abs(height - oldCm) <= 1 ? oldCm : height };
+  if (aimChanged) delete S.profile.calCustom; // a new goal brings its own calories
+  const last = (k) => sortedBody().filter((x) => x[k] != null).pop()?.[k];
+  const body = {};
+  if (!sameWeight) body.w = weight;
+  if (num(ob.waist) > 0 && num(ob.waist) !== asShown.waist) body.waist = num(ob.waist);
+  if (num(ob.bf) > 0 && num(ob.bf) !== last('bf')) body.bf = num(ob.bf);
+  if (Object.keys(body).length) logBody(body);
+}
+
 function seg3(field, value, opts) {
   return `<div class="segmented">${opts.map(([v, label]) => `<button data-act="ob-set" data-f="${field}" data-v="${v}" class="${String(value) === String(v) ? 'on' : ''}">${label}</button>`).join('')}</div>`;
 }
@@ -113,17 +160,17 @@ function renderOnboarding() {
   const dots = `<div class="ob-dots">${Array.from({ length: steps }, (_, i) => `<i class="${i <= ob.step ? 'on' : ''}"></i>`).join('')}</div>`;
   let body = '';
   if (ob.step === 0) {
-    body = `<div class="ob-hero"><img src="icons/icon.svg" alt="" width="84" height="84"><h1>Shred</h1>
-      <p>Your all-in-one plan to get in shape: workouts built from your maxes, cardio, food tracking and body stats - whether you want to lose fat or build muscle.</p></div>
-      ${isIOS && !isInstalled() ? '<div class="card warn-card"><b>Install it first</b><p class="small">Tap Safari\'s <b>Share</b> button, then <b>Add to Home Screen</b>, and open Shred from your home screen to set up. On iPhone, anything you enter here in Safari stays in Safari - the home screen app starts fresh.</p></div>' : ''}
+    body = `<div class="ob-hero"><img src="icons/icon.svg" alt="" width="84" height="84"><h1>${ob.redo ? 'Redo your setup' : 'Shred'}</h1>
+      <p>${ob.redo ? 'Same questions as before, already filled in with what you saved. Change what you want and tap Next through the rest.' : 'Your all-in-one plan to get in shape: workouts built from your maxes, cardio, food tracking and body stats - whether you want to lose fat or build muscle.'}</p></div>
+      ${ob.redo ? `<div class="card info"><b>Nothing gets erased</b><p class="small">${savedSummary()} all stay.</p></div>` : `<label class="btn ghost file">I already have a backup - bring my stuff back<input type="file" accept="application/json,.json" id="importFile" hidden></label>`}
+      ${!ob.redo && isIOS && !isInstalled() ? '<div class="card warn-card"><b>Install it first</b><p class="small">Tap Safari\'s <b>Share</b> button, then <b>Add to Home Screen</b>, and open Shred from your home screen to set up. On iPhone, anything you enter here in Safari stays in Safari - the home screen app starts fresh.</p></div>' : ''}
       ${!isIOS && !isInstalled() && installEvt ? '<button class="btn ghost" data-act="install">Install Shred on this phone</button>' : ''}
       <label class="field">What should we call you? <small>(optional)</small><input data-ob="name" value="${esc(ob.name)}" placeholder="Your first name" autocomplete="given-name"></label>
-      <div class="card info"><b>How it works</b><ul>
+      ${ob.redo ? '' : `<div class="card info"><b>How it works</b><ul>
         <li>Tell us your maxes once - every weight is worked out for you.</li>
         <li>Every workout: 10-min treadmill warm-up → weights → abs → cardio finisher.</li>
         <li>A 12-week plan that gets heavier as you get stronger, with daily calorie and protein targets.</li></ul></div>
-      <p class="hint">You only set up once - everything you enter is saved on this phone and stays private to you.</p>
-      <label class="btn link file">Already use Shred? Restore from a backup<input type="file" accept="application/json,.json" id="importFile" hidden></label>`;
+      <p class="hint">You only set up once - everything you enter is saved on this phone and stays private to you.</p>`}`;
   } else if (ob.step === 1) {
     body = `<h2>What's your goal?</h2><p class="muted">Your calories, protein, weights, sets, rest times and cardio are all set from this. You can change it any time.</p>
       ${Object.entries(GOALS).map(([k, g]) => `<button class="choice goal ${ob.aim === k ? 'on' : ''}" data-act="ob-set" data-f="aim" data-v="${k}">${goalIcon(k)}<div><b>${g.name}</b><small>${g.desc}</small></div></button>`).join('')}`;
@@ -158,8 +205,11 @@ function renderOnboarding() {
       ${Object.keys(LIFTS).map(obMax).join('')}`;
   } else {
     const draft = draftState();
+    if (ob.redo && draft.profile.aim === goalKey(S.profile) && S.profile.calCustom) draft.profile.calCustom = S.profile.calCustom;
     const n = nutrition(draft.profile, draft.units, draft.dpw);
+    const wk = Math.floor(S?.idx / S?.dpw) + 1;
     body = `<h2>Your plan is ready${ob.name ? ', ' + esc(ob.name) : ''}</h2>
+      ${ob.redo && S.idx > 0 ? `<label class="field">Where should the plan pick up?</label><div class="segmented"><button data-act="ob-week" data-v="1" class="${ob.keepWeek ? 'on' : ''}">Stay on week ${wk}</button><button data-act="ob-week" data-v="" class="${ob.keepWeek ? '' : 'on'}">Start at week 1</button></div>` : ''}
       <div class="card"><b>${draft.dpw} workouts a week · 12 weeks</b><p class="muted small">Suggested days: ${SCHEDULES[draft.dpw].calendar}. ${SCHEDULES[draft.dpw].days.map((k) => buildSession(draft, SCHEDULES[draft.dpw].days.indexOf(k)).title).join(', ')}.</p>
       <div class="maxes-row">${Object.keys(LIFTS).map((l) => `<div><small>${liftName(l, draft.gym).replace(/^Smith machine /, 'Smith ')}</small><b>${shownMax(l, draft)}</b></div>`).join('')}</div></div>
       <div class="card goal-card">${goalIcon(draft.profile.aim)}<div><small class="eyebrow">Your goal</small><b>${GOALS[draft.profile.aim].name}</b><p class="muted small">${GOALS[draft.profile.aim].desc}</p></div></div>
@@ -172,8 +222,8 @@ function renderOnboarding() {
   }
   const last = ob.step === 5;
   return `<div class="ob"><div class="ob-body">${dots}${body}</div>
-    <div class="ob-foot">${ob.step > 0 ? '<button class="btn ghost" data-act="ob-back">Back</button>' : '<span></span>'}
-    <button class="btn primary" data-act="${last ? 'ob-finish' : 'ob-next'}">${last ? 'Start my plan' : 'Next'}</button></div></div>`;
+    <div class="ob-foot">${ob.step > 0 ? '<button class="btn ghost" data-act="ob-back">Back</button>' : ob.redo ? '<button class="btn ghost" data-act="ob-cancel">Cancel</button>' : '<span></span>'}
+    <button class="btn primary" data-act="${last ? 'ob-finish' : 'ob-next'}">${last ? (ob.redo ? 'Save my setup' : 'Start my plan') : 'Next'}</button></div></div>`;
 }
 
 function goalNote(n, u) {
@@ -709,7 +759,7 @@ function viewFood() {
       <div class="bars">${dk.map((x) => `<div><i class="${x.k > T.kcal ? 'over' : ''}" style="height:${(x.k / maxK) * 100}%"></i><small>${new Date(x.d + 'T12:00').toLocaleDateString(undefined, { weekday: 'narrow' })}</small></div>`).join('')}<span class="tline" style="bottom:calc(${(T.kcal / maxK) * 100}% * .82 + 18px)"></span></div>
       <p class="small">${logged.length ? `Average <b>${kc(logged.reduce((a, x) => a + x.k, 0) / logged.length)}</b> cal and <b>${Math.round(logged.reduce((a, x) => a + x.p, 0) / logged.length)} g</b> protein on the ${logged.length} day${logged.length > 1 ? 's' : ''} you logged. Target ${kc(T.kcal)} cal / ${T.p} g.` : 'Log a few days and your weekly average shows here.'}</p>
     </div>
-    <p class="hint">${S.profile.calCustom ? 'You are using your own calorie goal - change it in Me.' : 'Your automatic target already averages in your workouts - no need to "eat back" exercise calories.'} Barcodes and food search use Open Food Facts, a free open food database; label photos are read on your phone.</p>`;
+    <p class="hint">${S.profile.calCustom ? 'You are using your own calorie goal - change it in Me.' : 'Your automatic target already averages in your workouts - no need to "eat back" exercise calories.'} Foods come from restaurant menus and the USDA, barcodes and packaged products from Open Food Facts, a free open food database; label photos are read on your phone.</p>`;
 }
 
 // ----- add / edit food sheet -----
@@ -734,9 +784,9 @@ function renderSheet() {
   let html = '';
   if (A.view === 'search') {
     const mine = S.myFoods || [];
-    ui.list = A.q ? searchLocal(A.q, mine) : [...mine.slice(0, 15), ...STAPLES];
+    ui.list = A.q ? searchFoods(A.q, mine) : [...mine.slice(0, 15), ...STAPLES];
     html = `${head('Add food')}${mealChips(A.meal)}
-      <input id="foodQ" type="search" placeholder="Search - e.g. chicken, Quest bar, Chobani" value="${esc(A.q || '')}" autocomplete="off">
+      <input id="foodQ" type="search" placeholder="Search - e.g. DD $6 meal deal, eggs" value="${esc(A.q || '')}" autocomplete="off">
       <div class="add-row small"><button data-act="food-go" data-view="scan">${ICON.barcode}<span>Barcode</span></button><button data-act="food-go" data-view="label">${ICON.camera}<span>Label</span></button><button data-act="food-go" data-view="quick">${ICON.bolt}<span>Quick add</span></button></div>
       <div id="foodResults">${foodResults()}</div>`;
   } else if (A.view === 'scan') {
@@ -760,11 +810,21 @@ function renderSheet() {
       <div class="body-grid">${f('kcal', 'Calories', 'cal')}${f('p', 'Protein', 'g')}${f('c', 'Carbs', 'g')}${f('f', 'Fat', 'g')}${f('fiber', 'Fiber', 'g')}${f('sugar', 'Sugar', 'g')}${f('sodium', 'Sodium', 'mg')}${f('sat', 'Saturated fat', 'g')}</div>
       ${A.msg ? `<p class="hint">${esc(A.msg)}</p>` : ''}
       <button class="btn primary big" data-act="form-use">Next</button>`;
+  } else if (A.view === 'build') {
+    const b = buildById(A.food.build.id), sel = A.food.build.sel;
+    html = `${head(A.edit != null ? 'Edit meal' : 'Build your meal')}
+      <h2 class="food-title">${A.food.brand ? esc(A.food.brand) + ' ' : ''}${esc(b.name)}</h2><p class="muted small">Tap what you got - the numbers update as you go.</p>
+      ${b.slots.map((s) => `<label class="field">${esc(s.label)}${s.many ? ' <small>(pick any)</small>' : ''}</label><div class="picks">${s.opts.map((o, i) => `<button class="${(s.many ? sel[s.k].includes(o[0]) : sel[s.k] === o[0]) ? 'on' : ''}" data-act="build-pick" data-k="${s.k}" data-i="${i}">${esc(o[0])}</button>`).join('')}</div>`).join('')}
+      <label class="field">Meal</label>${mealChips(A.meal)}
+      <div class="build-foot"><div id="foodPreview">${previewHtml()}</div>
+      <button class="btn primary big" data-act="food-save">${A.edit != null ? 'Save' : `Add to ${MEALS.find((m) => m[0] === A.meal)[1]}`}</button></div>
+      ${A.edit != null ? '<button class="btn link danger" data-act="food-del">Remove</button>' : ''}`;
   } else if (A.view === 'food') {
     const fd = A.food;
     const grams = A.qtyMode === 'g';
     html = `${head(A.edit != null ? 'Edit entry' : 'Add food')}
-      <h2 class="food-title">${esc(fd.name)}</h2><p class="muted small">${fd.brand ? esc(fd.brand) + ' · ' : ''}${esc(fd.unit)}${fd.grams ? ` (${fd.grams} g)` : ''}</p>
+      <h2 class="food-title">${esc(fd.name)}</h2><p class="muted small">${fd.brand ? esc(fd.brand) + ' · ' : ''}${esc(fd.unit)}${fd.grams && fd.unit !== fd.grams + ' g' ? ` (${fd.grams} g)` : ''}</p>
+      ${fd.portions?.length > 1 ? `<label class="field">Serving size</label><div class="picks">${fd.portions.map(([u], i) => `<button class="${fd.portion === i ? 'on' : ''}" data-act="portion" data-i="${i}">${esc(u)}</button>`).join('')}</div>` : ''}
       <div class="qty"><button class="btn ghost" data-act="qty" data-n="-1">−</button>
         <div class="suffix"><input id="qtyIn" type="number" inputmode="decimal" value="${grams ? Math.round(A.qty * fd.grams) : r1(A.qty)}"><span>${grams ? 'g' : 'servings'}</span></div>
         <button class="btn ghost" data-act="qty" data-n="1">+</button></div>
@@ -787,6 +847,7 @@ function foodResults() {
   let html = '';
   if (!A.q) {
     const mine = (S.myFoods || []).length ? Math.min(15, S.myFoods.length) : 0;
+    html += `<h4>Build a meal</h4><div class="chips ideas">${MEAL_IDEAS.map((f, i) => `<button data-act="idea" data-i="${i}">${f.brand ? `<b>${esc(f.brand)}</b> ` : ''}${esc(f.name)}</button>`).join('')}</div>`;
     if (mine) html += `<h4>Recent & my foods</h4>${foodListHtml(local.slice(0, mine))}`;
     html += `<h4>Common foods</h4>${foodListHtml(local.slice(mine), mine)}`;
   } else {
@@ -809,6 +870,7 @@ const QUICK = () => ({ view: 'form', formTitle: 'Quick add', name: 'Quick add', 
 function openFood(view, meal) {
   ui.add = { view, meal: meal || guessMeal(), q: '', focus: view === 'search', ...(view === 'quick' ? QUICK() : {}) };
   renderSheet();
+  loadUsda().then(() => { if (ui.add?.view === 'search' && ui.add.q && $('#foodResults')) { ui.list = searchFoods(ui.add.q, S.myFoods || []); $('#foodResults').innerHTML = foodResults(); } });
 }
 function goFood(view) {
   const A = ui.add;
@@ -819,7 +881,9 @@ function goFood(view) {
 }
 function pickFood(food) {
   stopScanner();
-  Object.assign(ui.add, { back: ui.add.view === 'form' ? null : ui.add.view, view: 'food', food, qty: 1, qtyMode: 's', edit: null });
+  const b = food.build && buildById(food.build.id);
+  if (b) food = buildFood(b, fillSel(b, food.build.sel));
+  Object.assign(ui.add, { back: ui.add.view === 'form' ? null : ui.add.view, view: b ? 'build' : 'food', food, qty: 1, qtyMode: 's', edit: null });
   renderSheet();
 }
 
@@ -828,10 +892,12 @@ function runSearch() {
   const A = ui.add;
   clearTimeout(searchTimer);
   A.online = []; A.searched = false;
-  ui.list = searchLocal(A.q, S.myFoods || []);
+  ui.list = searchFoods(A.q, S.myFoods || []);
   $('#foodResults').innerHTML = foodResults();
-  if (A.q.trim().length < 3) return;
+  // Asked for a restaurant meal we have: no need to look through packaged products too.
+  if (A.q.trim().length < 3 || (ui.list[0]?.build && ui.list[0].brand)) return;
   searchTimer = setTimeout(async () => {
+    if (ui.add !== A || A.view !== 'search') return; // closed or moved on while typing
     searchCtl?.abort(); searchCtl = new AbortController();
     A.searching = true; $('#foodResults').innerHTML = foodResults();
     try { A.online = await searchOFF(A.q, searchCtl.signal); } catch (e) { if (e.name === 'AbortError') return; A.online = []; }
@@ -880,6 +946,11 @@ function rememberFood(food) {
 }
 
 // ================= ME =================
+// "12 workouts, 30 days of food and 8 body check-ins"
+function savedSummary() {
+  const n = (c, one, many) => `${c} ${c === 1 ? one : many}`;
+  return `${n(S.log.length, 'workout', 'workouts')}, ${n(Object.values(S.food || {}).filter((l) => l.length).length, 'day of food', 'days of food')} and ${n(S.weights.length, 'body check-in', 'body check-ins')}`;
+}
 const CAL_MIN = 1200, CAL_MAX = 7000;
 function calEditor(p, n) {
   const custom = !!p.calCustom || ui.calEdit;
@@ -925,11 +996,14 @@ function viewMe() {
       <label class="toggle"><input type="checkbox" id="autoRest" ${S.autoRest !== false ? 'checked' : ''}> Start rest timer when I tick a set</label>
       <button class="btn primary" data-act="save-profile">Save profile</button>
     </div>
-    <h3>App</h3>
+    <h3>Your data</h3>
     <div class="card">
+      <p class="small">Saved on this phone: <b>${savedSummary()}</b>. It stays when you close or update the app.</p>
+      <button class="btn primary" data-act="redo">Redo my setup (keeps everything)</button>
+      <button class="btn ghost" data-act="export">Save a backup</button>
+      <p class="hint">${S.backupAt ? `Last backup: ${fmtDate(S.backupAt)}. ` : 'No backup yet. '}New phone, or deleting the app? Save a backup to Files or send it to yourself first, then tap "Restore" in the new one.</p>
+      <label class="btn ghost file">Restore a backup<input type="file" accept="application/json,.json" id="importFile" hidden></label>
       ${installHtml()}
-      <button class="btn ghost" data-act="export">Back up my data</button>
-      <label class="btn ghost file">Restore from backup<input type="file" accept="application/json" id="importFile" hidden></label>
       <button class="btn ghost" data-act="restart">Restart plan from week 1</button>
       <button class="btn ghost danger" data-act="wipe">Erase everything</button>
     </div>
@@ -951,7 +1025,7 @@ let lastTab = null;
 
 function render(top = false) {
   const app = $('#app');
-  if (!S?.ready) { app.innerHTML = renderOnboarding(); document.body.classList.add('onboarding'); return; }
+  if (!S?.ready || ob?.redo) { app.innerHTML = renderOnboarding(); document.body.classList.add('onboarding'); return; }
   document.body.classList.remove('onboarding');
   const prev = $('#view');
   const scroll = !top && prev && lastTab === tab ? prev.scrollTop : 0;
@@ -1086,11 +1160,17 @@ const logWeight = (w) => logBody({ w });
 
 // ---------- actions ----------
 const actions = {
-  'ob-set': (b) => { const f = b.dataset.f; let v = b.dataset.v; if (f === 'dpw') v = Number(v); ob[f] = v; render(); },
+  'ob-set': (b) => { const f = b.dataset.f; let v = b.dataset.v; if (f === 'dpw') v = Number(v); if (ob[f] === v) return; ob[f] = v; if (ob.redo && (f === 'units' || f === 'gym')) Object.assign(ob, f === 'units' ? redoNumbers(ob.units, ob.gym) : { maxes: redoNumbers(ob.units, ob.gym).maxes }); render(); },
+  'ob-week': (b) => { ob.keepWeek = !!b.dataset.v; render(); },
+  'ob-cancel': () => { ob = null; render(true); },
+  redo: () => { if (busy()) return; ob = redoDraft(); render(); $('.ob-body')?.scrollTo(0, 0); },
   'ob-max': (b) => { ob.maxes[b.dataset.l].mode = b.dataset.v; render(); },
   'ob-next': () => { const err = obValidate(); if (err) return toast(err); ob.step++; render(); $('.ob-body')?.scrollTo(0, 0); },
   'ob-back': () => { ob.step--; render(); },
-  'ob-finish': () => { S = draftState(); ob = null; save(); navigator.storage?.persist?.().catch(() => {}); tab = 'today'; render(true); toast('Your plan is set. Let\'s go!'); },
+  'ob-finish': () => {
+    if (ob.redo) { finishRedo(); ob = null; save(); tab = 'today'; render(true); return toast('Setup saved - all your history is still here'); }
+    S = draftState(); ob = null; save(); navigator.storage?.persist?.().catch(() => {}); tab = 'today'; render(true); toast('Your plan is set. Let\'s go!');
+  },
 
   tab: (b) => { tab = b.dataset.tab; render(true); },
   start: () => { unlockAudio(); startWorkout(); },
@@ -1156,7 +1236,8 @@ const actions = {
   'food-pick': (b) => { const i = Number(b.dataset.i); const local = ui.list || []; pickFood(i < local.length ? local[i] : ui.add.online[i - local.length]); },
   'food-edit': (b) => {
     const d = ui.foodDate || localDate(), i = Number(b.dataset.i), e = dayFood(d)[i];
-    ui.add = { view: 'food', food: e.food, qty: e.qty, qtyMode: e.qtyMode || 's', meal: e.meal, edit: i };
+    const m = e.food.build && buildById(e.food.build.id);
+    ui.add = { view: m ? 'build' : 'food', food: m ? buildFood(m, fillSel(m, e.food.build.sel)) : e.food, qty: e.qty, qtyMode: e.qtyMode || 's', meal: e.meal, edit: i };
     renderSheet();
   },
   qty: (b) => {
@@ -1165,6 +1246,16 @@ const actions = {
     $('#qtyIn').value = A.qtyMode === 'g' ? Math.round(A.qty * A.food.grams) : r1(A.qty);
     $('#foodPreview').innerHTML = previewHtml();
   },
+  idea: (b) => pickFood(MEAL_IDEAS[Number(b.dataset.i)]),
+  'build-pick': (btn) => {
+    const A = ui.add, { id, sel } = A.food.build, b = buildById(id);
+    const s = b.slots.find((x) => x.k === btn.dataset.k), label = s.opts[Number(btn.dataset.i)][0];
+    const next = { ...sel, [s.k]: !s.many ? label : sel[s.k].includes(label) ? sel[s.k].filter((x) => x !== label) : [...sel[s.k], label] };
+    A.food = buildFood(b, next);
+    [...btn.parentElement.children].forEach((x, i) => { const l = s.opts[i][0]; x.classList.toggle('on', s.many ? next[s.k].includes(l) : next[s.k] === l); });
+    $('#foodPreview').innerHTML = previewHtml();
+  },
+  portion: (b) => { const A = ui.add; A.food = atPortion(A.food, Number(b.dataset.i)); A.qty = 1; A.qtyMode = 's'; renderSheet(); },
   'qty-mode': (b) => { ui.add.qtyMode = b.dataset.m; renderSheet(); },
   'food-save': () => {
     const A = ui.add, d = ui.foodDate || localDate();
@@ -1247,14 +1338,22 @@ const actions = {
     save(); render(); toast('Saved');
   },
   install: async () => { if (installEvt) { installEvt.prompt(); installEvt = null; render(); } },
-  export: () => {
-    const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
+  export: async () => {
+    const data = JSON.stringify(S, null, 1), name = `shred-backup-${localDate()}.json`;
+    const done = () => { S.backupAt = localDate(); save(); render(); };
+    // On a phone: the share sheet, so it can go to Files, iCloud, Drive or a message to yourself.
+    const file = new File([data], name, { type: 'application/json' });
+    if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); done(); toast('Backup saved'); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const blob = new Blob([data], { type: 'application/json' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `shred-backup-${localDate()}.json`; a.click();
+    a.href = URL.createObjectURL(blob); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    done(); toast('Backup saved to your downloads');
   },
   restart: () => { if (confirm('Go back to week 1? Your history and maxes are kept.')) { S.idx = 0; S.active = null; stopTimers(); save(); tab = 'today'; render(true); } },
-  wipe: () => { if (confirm('Erase all your data on this device? This cannot be undone.')) { stopTimers(); localStorage.removeItem(KEY); idbPut(null); S = null; ob = null; render(true); } },
+  wipe: () => { if (confirm('Erase ALL your data on this device - workouts, food, weights, everything? This cannot be undone. (To just change your answers, use "Redo my setup" instead.)')) { stopTimers(); localStorage.removeItem(KEY); idbPut(null); S = null; ob = null; render(true); } },
 };
 
 document.addEventListener('click', (e) => {
@@ -1314,8 +1413,8 @@ document.addEventListener('change', async (e) => {
   try {
     const data = JSON.parse(await f.text());
     if (!data?.ready || !data.maxes) throw new Error();
-    if (!confirm('Replace the data on this device with this backup?')) return;
-    stopTimers(); S = migrate(data); ob = null; save(); tab = 'today'; render(true); toast('Backup restored');
+    if (S?.ready && !confirm('Replace the data on this device with this backup?')) return;
+    stopTimers(); S = migrate(data); S.backupAt ||= localDate(); ob = null; save(); tab = 'today'; render(true); toast('Backup restored');
   } catch { toast('That file is not a Shred backup'); }
 });
 

@@ -105,12 +105,6 @@ export async function searchOFF(q, signal) {
       && all.findIndex((x) => x && x.name.toLowerCase() === f.name.toLowerCase() && x.brand.toLowerCase() === f.brand.toLowerCase() && x.n.kcal === f.n.kcal) === i);
 }
 
-export function searchLocal(q, mine) {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = (f) => { const s = `${f.name} ${f.brand || ''}`.toLowerCase(); return words.every((w) => s.includes(w)); };
-  return [...mine.filter(hit), ...STAPLES.filter(hit)];
-}
-
 // ---------- barcode scanning ----------
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 let detector = null;
